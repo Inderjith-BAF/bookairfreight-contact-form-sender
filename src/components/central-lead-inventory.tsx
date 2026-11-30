@@ -262,12 +262,33 @@ export function CentralLeadInventory() {
   const selectedVisibleIds = useMemo(() => visibleIds.filter(id => selected.includes(id)), [visibleIds, selected]);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selected.includes(id));
   const toggleAll = (checked:boolean) => setSelected(old => checked ? [...new Set([...old, ...visibleIds])] : old.filter(id => !visibleIds.includes(id)));
-  const downloadSelected = () => {
-    const rows = visible.filter(row => selectedVisibleIds.includes(row.id));
-    const data = rows.map(row => Object.fromEntries(COLUMNS.map(([key,label]) => [label,row[key] ?? ""])));
-    const ws = XLSX.utils.json_to_sheet(data, {header:COLUMNS.map(([,label])=>label)});
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Selected Leads"); XLSX.writeFile(wb,"central-lead-inventory-selection.xlsx");
-  };
+  async function fetchSelectedRows(): Promise<Lead[]> {
+    if (!token || !selected.length) return [];
+    const res = await fetch("/api/lead-inventory", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "get-selected", ids: selected }),
+    });
+    const data = await readJsonResponse(res);
+    if (!res.ok) throw new Error(data.error || "Could not retrieve selected leads");
+    const rows = Array.isArray(data.leads) ? data.leads as Lead[] : [];
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return selected.map(id => byId.get(id)).filter((row): row is Lead => Boolean(row));
+  }
+  async function downloadSelected() {
+    if (!selected.length) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const rows = await fetchSelectedRows();
+      if (!rows.length) throw new Error("No selected leads could be found.");
+      const data = rows.map(row => Object.fromEntries(COLUMNS.map(([key,label]) => [label,row[key] ?? ""])));
+      const ws = XLSX.utils.json_to_sheet(data, {header:COLUMNS.map(([,label])=>label)});
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Selected Leads"); XLSX.writeFile(wb,"central-lead-inventory-selection.xlsx");
+      setMessage("Exported " + rows.length + " selected lead(s) across all pages.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not export selected leads");
+    } finally { setBusy(false); }
+  }
   async function copyFilteredContactForms() {
     const values = visible
       .map(row => String(row.contact_form ?? "").trim())
@@ -286,20 +307,22 @@ export function CentralLeadInventory() {
     }
   }
   async function copySelectedForMailMerge() {
-    const rows = visible.filter(row => selected.includes(row.id));
-    if (!rows.length) return;
-    const quote = (value: unknown) => {
-      const text = String(value ?? "");
-      return /[\t\r\n"]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-    };
-    const tsv = [COLUMNS.map(([,label]) => label).join("\t"), ...rows.map(row => COLUMNS.map(([key]) => quote(row[key])).join("\t"))].join("\r\n");
+    if (!selected.length) return;
+    setBusy(true); setError(""); setMessage("");
     try {
+      const rows = await fetchSelectedRows();
+      if (!rows.length) throw new Error("No selected leads could be found.");
+      const quote = (value: unknown) => {
+        const text = String(value ?? "");
+        return /[\\t\\r\\n"]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+      };
+      const tsv = [COLUMNS.map(([,label]) => label).join("\\t"), ...rows.map(row => COLUMNS.map(([key]) => quote(row[key])).join("\\t"))].join("\\r\\n");
       await navigator.clipboard.writeText(tsv);
-      setMessage(`Copied ${rows.length} selected leads with the original column headers. Paste them into Mail Merge.`);
+      setMessage(`Copied ${rows.length} selected leads across all pages with the original column headers. Paste them into Mail Merge.`);
       setError("");
-    } catch {
-      setError("Clipboard access was blocked by the browser. Use Export selected to download the same rows.");
-    }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Clipboard access was blocked by the browser. Use Export selected to download the same rows.");
+    } finally { setBusy(false); }
   }
   async function assignRows(ids: string[], value: string) {
     if (!token || !ids.length) return;
