@@ -152,6 +152,25 @@ export async function POST(request: Request) {
   if ("error" in auth) return auth.error;
   const { admin, profile } = auth;
   const body = await request.json().catch(() => null);
+  if (body?.action === "get-selected") {
+    const ids = Array.isArray(body.ids)
+      ? [...new Set(body.ids.map((id: unknown) => clean(id)).filter(Boolean))]
+      : [];
+    if (!ids.length || ids.length > 5000) {
+      return NextResponse.json({ error: "Select between 1 and 5,000 leads." }, { status: 400 });
+    }
+    const selectedLeads: any[] = [];
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      const batch = ids.slice(offset, offset + 500);
+      const { data, error } = await admin
+        .from("central_lead_inventory")
+        .select("id,location_on_site,country,company_name,first_name,last_name,title,email,main_product_description,secondary_product_description,main_industry,main_additional_tag,secondary_industry,secondary_additional_tag,qualified_lead,assigned_to,assigned_date,ecommerce_platform_used,data_from_lead_generation_team,data_source,email_finding_assigned_to,email_finding_assigned_date,business_personal_email,contact_form,fresh_outreach_assigned_to,fresh_outreach_assigned_date,created_at,updated_at")
+        .in("id", batch);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      selectedLeads.push(...(data || []));
+    }
+    return NextResponse.json({ leads: selectedLeads });
+  }
   if (body?.action === "assign-filtered") {
     const quantity = Math.max(1, Math.min(5000, Math.floor(Number(body.quantity) || 0)));
     const assignee = clean(body.assignee);
