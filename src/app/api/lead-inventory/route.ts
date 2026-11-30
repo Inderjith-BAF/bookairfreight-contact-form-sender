@@ -191,7 +191,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ contactForms: forms, requested: quantity, copiedCount: forms.length });
   }
   if (body?.action === "get-filtered-ids") {
-    const quantity = Math.max(1, Math.min(5000, Math.floor(Number(body.quantity) || 0)));
     const filters = body.filters && typeof body.filters === "object" ? body.filters : {};
     const columnFilters = filters.columnFilters && typeof filters.columnFilters === "object" ? filters.columnFilters : {};
     const excelFilters = filters.excelFilters && typeof filters.excelFilters === "object" ? filters.excelFilters : {};
@@ -219,14 +218,14 @@ export async function POST(request: Request) {
       } else query = query.in(field, values);
     }
     const ids: string[] = [];
-    for (let offset = 0; offset < quantity; offset += 1000) {
-      const limit = Math.min(1000, quantity - offset);
-      const { data, error } = await query.range(offset, offset + limit - 1);
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await query.range(offset, offset + pageSize - 1);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       ids.push(...(data || []).map((row: { id: string }) => String(row.id)));
-      if (!data || data.length < limit) break;
+      if (!data || data.length < pageSize) break;
     }
-    return NextResponse.json({ ids, selectedCount: ids.length, requested: quantity });
+    return NextResponse.json({ ids, selectedCount: ids.length });
   }
   if (body?.action === "get-selected") {
     const ids = Array.isArray(body.ids)
