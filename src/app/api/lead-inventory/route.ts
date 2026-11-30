@@ -190,6 +190,44 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ contactForms: forms, requested: quantity, copiedCount: forms.length });
   }
+  if (body?.action === "get-filtered-ids") {
+    const quantity = Math.max(1, Math.min(5000, Math.floor(Number(body.quantity) || 0)));
+    const filters = body.filters && typeof body.filters === "object" ? body.filters : {};
+    const columnFilters = filters.columnFilters && typeof filters.columnFilters === "object" ? filters.columnFilters : {};
+    const excelFilters = filters.excelFilters && typeof filters.excelFilters === "object" ? filters.excelFilters : {};
+    const searchTerm = clean(body.q).toLowerCase().replace(/[\\\\,()%]/g, " ").trim();
+    const sourceTerm = clean(body.source).replace(/[\\\\,%_]/g, " ").trim();
+    const searchable = ["location_on_site","country","company_name","first_name","last_name","title","email","main_product_description","secondary_product_description","main_industry","main_additional_tag","secondary_industry","secondary_additional_tag","qualified_lead","assigned_to","assigned_date","ecommerce_platform_used","data_from_lead_generation_team","data_source","email_finding_assigned_to","email_finding_assigned_date","business_personal_email","contact_form","fresh_outreach_assigned_to","fresh_outreach_assigned_date"];
+    const allowed = new Set(searchable);
+    const excelKeys = new Set(["country","fresh_outreach_assigned_to","ecommerce_platform_used","data_from_lead_generation_team"]);
+    let query: any = admin.from("central_lead_inventory").select("id")
+      .order("created_at", { ascending: false }).order("id", { ascending: true });
+    if (sourceTerm) query = query.ilike("data_source", "%" + sourceTerm + "%");
+    if (searchTerm) query = query.or(searchable.map(field => field + ".ilike.*" + searchTerm + "*").join(","));
+    for (const [field, rawValue] of Object.entries(columnFilters)) {
+      if (!allowed.has(field)) continue;
+      const value = clean(rawValue);
+      if (value) query = query.ilike(field, "%" + value.replace(/[\\\\,%_]/g, " ") + "%");
+    }
+    for (const [field, rawValues] of Object.entries(excelFilters)) {
+      if (!excelKeys.has(field) || !Array.isArray(rawValues)) continue;
+      const values = rawValues.map(value => String(value ?? "").trim());
+      if (!values.length) continue;
+      if (field === "country" && values.includes("EU")) {
+        const euCountries = ["Albania","Andorra","Austria","Belarus","Belgium","Bosnia and Herzegovina","Bulgaria","Croatia","Cyprus","Czechia","Denmark","Estonia","Finland","France","Germany","Greece","Hungary","Iceland","Ireland","Italy","Kosovo","Latvia","Liechtenstein","Lithuania","Luxembourg","Malta","Moldova","Monaco","Montenegro","Netherlands","North Macedonia","Norway","Poland","Portugal","Romania","San Marino","Serbia","Slovakia","Slovenia","Spain","Sweden","Switzerland","Ukraine","Vatican City"];
+        query = query.in("country", [...new Set([...values.filter(value => value !== "EU"), ...euCountries])]);
+      } else query = query.in(field, values);
+    }
+    const ids: string[] = [];
+    for (let offset = 0; offset < quantity; offset += 1000) {
+      const limit = Math.min(1000, quantity - offset);
+      const { data, error } = await query.range(offset, offset + limit - 1);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      ids.push(...(data || []).map((row: { id: string }) => String(row.id)));
+      if (!data || data.length < limit) break;
+    }
+    return NextResponse.json({ ids, selectedCount: ids.length, requested: quantity });
+  }
   if (body?.action === "get-selected") {
     const ids = Array.isArray(body.ids)
       ? [...new Set(body.ids.map((id: unknown) => clean(id)).filter(Boolean))]
