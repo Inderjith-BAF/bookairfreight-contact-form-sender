@@ -25,21 +25,22 @@ function Breakdown({title,items,total,limit=7}:{title:string;items:ReportItem[];
 export function LeadGenerationReport() {
   const supabase = useMemo(() => getSupabaseBrowser(), []);
   const [report,setReport] = useState<ReportSummary | null>(null);
+  const [scope,setScope] = useState<"all" | "unassigned">("all");
   const [busy,setBusy] = useState(true);
   const [error,setError] = useState("");
-  const load = useCallback(async () => {
+  const load = useCallback(async (requestedScope: "all" | "unassigned") => {
     setBusy(true); setError("");
     try {
       const {data} = await supabase.auth.getSession();
       if (!data.session) throw new Error("Sign in through Outbound OS to view lead generation reporting.");
-      const res = await fetch("/api/lead-inventory/report", {headers:{Authorization:"Bearer "+data.session.access_token}});
+      const res = await fetch("/api/lead-inventory/report?scope="+requestedScope, {headers:{Authorization:"Bearer "+data.session.access_token}});
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not load lead-generation metrics");
       setReport(body);
     } catch(e) { setError(e instanceof Error ? e.message : "Could not load report"); }
     finally { setBusy(false); }
   },[supabase]);
-  useEffect(()=>{void load()},[load]);
+  useEffect(()=>{void load(scope)},[load,scope]);
   const total = report?.total ?? 0;
   const assigned = report?.assigned ?? 0;
   const business = report?.business ?? 0;
@@ -56,19 +57,34 @@ export function LeadGenerationReport() {
     <header className="relative overflow-hidden rounded-3xl border border-indigo-200 bg-gradient-to-r from-indigo-950 via-indigo-800 to-cyan-700 p-6 text-white shadow-lg md:p-7">
       <div className="pointer-events-none absolute -right-3 top-2 flex items-center gap-5 opacity-90"><Rocket size={42} className="lead-rocket text-orange-300"/><Ship size={54} className="lead-boat text-cyan-100"/><Sparkles size={28} className="lead-spark text-yellow-200"/></div>
       <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 pr-28">
-        <div><p className="text-[10px] font-black uppercase tracking-[.3em] text-cyan-200">Lead Generation · Daily Flight Deck</p><h2 className="mt-2 text-2xl font-black text-cyan-300 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] md:text-3xl">Lead Generation Report</h2><p className="mt-2 max-w-2xl text-sm text-indigo-100">New leads only · email is the source of truth · metrics by lead source, raw data sheet, country and industry.</p></div>
-        <button onClick={()=>void load()} disabled={busy} className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold hover:bg-white/20 disabled:opacity-50">↻ Refresh report</button>
+        <div><p className="text-[10px] font-black uppercase tracking-[.3em] text-cyan-200">Lead Generation · Daily Flight Deck</p><h2 className="mt-2 text-2xl font-black text-cyan-300 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] md:text-3xl">Lead Generation Report</h2><p className="mt-2 max-w-2xl text-sm text-indigo-100">{scope === "all" ? "All inventory leads" : "Only leads without a Fresh Outreach assignee"} · metrics by lead source, raw data sheet, country and industry.</p></div>
+        <button onClick={()=>void load(scope)} disabled={busy} className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold hover:bg-white/20 disabled:opacity-50">↻ Refresh report</button>
       </div>
       <div className="relative mt-5 flex items-center gap-3 overflow-hidden rounded-2xl border border-white/15 bg-white/10 p-3 text-xs text-indigo-50"><span className="text-xl lead-fly">✈️</span><span>New lead radar</span><div className="h-1 flex-1 overflow-hidden rounded-full bg-white/20"><div className="h-full w-2/3 rounded-full bg-gradient-to-r from-cyan-300 via-yellow-300 to-orange-300" style={{animation:"leadBarGrow 1.2s ease-out"}}/></div><span className="text-xl lead-boat">🚢</span><span className="text-xl lead-rocket">🚀</span></div>
     </header>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-white p-3 shadow-sm">
+      <div>
+        <p className="text-xs font-black uppercase tracking-wider text-slate-500">Inventory view</p>
+        <p className="mt-1 text-xs text-slate-500">{scope === "all" ? "Metrics across every lead in Central Lead Inventory." : "Every metric below is calculated only from leads that are not assigned for Fresh Outreach."}</p>
+      </div>
+      <div className="inline-flex rounded-xl border border-indigo-100 bg-slate-50 p-1" role="group" aria-label="Lead inventory report scope">
+        <button type="button" aria-pressed={scope === "all"} onClick={()=>setScope("all")} disabled={busy} className={`rounded-lg px-4 py-2 text-sm font-bold transition ${scope === "all" ? "bg-indigo-600 text-white shadow" : "text-slate-600 hover:bg-white"} disabled:opacity-60`}>Overall leads</button>
+        <button type="button" aria-pressed={scope === "unassigned"} onClick={()=>setScope("unassigned")} disabled={busy} className={`rounded-lg px-4 py-2 text-sm font-bold transition ${scope === "unassigned" ? "bg-indigo-600 text-white shadow" : "text-slate-600 hover:bg-white"} disabled:opacity-60`}>Unassigned leads</button>
+      </div>
+    </div>
     {error&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      {[
+      {(scope === "all" ? [
         {label:"Total leads in inventory",value:total,icon:Users,note:"All unique email addresses currently stored",accent:"from-indigo-500 to-violet-500"},
         {label:"Added today",value:report?.addedToday ?? 0,icon:Rocket,note:"New records uploaded today",accent:"from-orange-400 to-rose-500"},
         {label:"Assigned for outreach",value:assigned,icon:Target,note:"Fresh Outreach assignment set",accent:"from-cyan-500 to-blue-500"},
         {label:"Still unassigned",value:total-assigned,icon:MailCheck,note:"Available for team assignment",accent:"from-emerald-400 to-teal-600"}
-      ].map((card,i)=>{const Icon=card.icon;return <article key={card.label} className="group relative overflow-hidden rounded-2xl border border-blue-100 bg-white p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg"><div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${card.accent}`}/><div className="flex items-center justify-between"><span className="text-[10px] font-black uppercase tracking-wider text-slate-500">{card.label}</span><Icon size={20} className={i===1?"lead-rocket text-orange-500":i===2?"lead-fly text-blue-500":"text-indigo-500"}/></div><div className="mt-3 text-3xl font-black tabular-nums text-slate-900">{busy?"…":card.value.toLocaleString()}</div><p className="mt-1 text-xs text-slate-500">{card.note}</p></article>})}
+      ] : [
+        {label:"Unassigned leads",value:total,icon:Users,note:"Leads with no Fresh Outreach assignee",accent:"from-indigo-500 to-violet-500"},
+        {label:"Added today",value:report?.addedToday ?? 0,icon:Rocket,note:"Unassigned leads added today",accent:"from-orange-400 to-rose-500"},
+        {label:"Business emails",value:business,icon:MailCheck,note:"Unassigned business email leads",accent:"from-cyan-500 to-blue-500"},
+        {label:"Personal emails",value:personal,icon:Target,note:"Unassigned personal email leads",accent:"from-emerald-400 to-teal-600"}
+      ]).map((card,i)=>{const Icon=card.icon;return <article key={card.label} className="group relative overflow-hidden rounded-2xl border border-blue-100 bg-white p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg"><div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${card.accent}`}/><div className="flex items-center justify-between"><span className="text-[10px] font-black uppercase tracking-wider text-slate-500">{card.label}</span><Icon size={20} className={i===1?"lead-rocket text-orange-500":i===2?"lead-fly text-blue-500":"text-indigo-500"}/></div><div className="mt-3 text-3xl font-black tabular-nums text-slate-900">{busy?"…":card.value.toLocaleString()}</div><p className="mt-1 text-xs text-slate-500">{card.note}</p></article>})}
     </div>
     <div className="grid gap-4 xl:grid-cols-[1.05fr_1fr_1fr]">
       <section className="rounded-2xl border border-blue-100 bg-white p-4 shadow-sm"><h3 className="mb-4 flex items-center gap-2 text-sm font-black"><PieChart size={16} className="text-indigo-500"/>Email type mix</h3><div className="flex flex-wrap items-center gap-5"><Donut items={emailTypes} total={total}/><div className="min-w-32 flex-1 space-y-2">{emailTypes.map(({key:label,count},i)=><div key={label} className="flex items-center gap-2 text-xs"><span className="h-2.5 w-2.5 rounded-full" style={{background:palette[i]}}/><span className="flex-1 text-slate-600">{label}</span><b>{count.toLocaleString()}</b></div>)}</div></div><p className="mt-3 text-[10px] text-slate-400">Based on the Business / Personal Email column.</p></section>
