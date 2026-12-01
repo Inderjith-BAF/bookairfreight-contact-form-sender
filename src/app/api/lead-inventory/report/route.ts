@@ -31,19 +31,13 @@ const normalizeCountry = (value: unknown) => {
   };
   return aliases[key] || raw.toLocaleLowerCase().replace(/\b[a-z]/g, letter => letter.toUpperCase());
 };
-const countBy = (rows: Record<string, unknown>[], field: string) => {
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    const key = field === "country" ? normalizeCountry(row[field]) : clean(row[field]);
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-};
-
+ 
 export async function GET(request: Request) {
   const auth = await requireOutboundUser(request);
   if ("error" in auth) return auth.error;
-  const { data, error } = await auth.admin.rpc("get_lead_inventory_report");
+  const requestedScope = new URL(request.url).searchParams.get("scope") || "all";
+  const scope = requestedScope === "unassigned" ? "unassigned" : "all";
+  const { data, error } = await auth.admin.rpc("get_lead_inventory_report_by_scope", { p_scope: scope });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const report = (data || {}) as Record<string, any>;
   const countries = new Map<string, number>();
@@ -51,8 +45,9 @@ export async function GET(request: Request) {
     const key = normalizeCountry(item.key);
     countries.set(key, (countries.get(key) || 0) + Number(item.count || 0));
   }
-  const sort = (items: any[]) => (items || []).map(item => ({ key: clean(item.key), count: Number(item.count || 0) })).sort((a,b) => b.count-a.count);
+  const sort = (items: any[]) => (items || []).map(item => ({ key: clean(item.key), count: Number(item.count || 0) })).sort((a,b)=>b.count-a.count);
   return NextResponse.json({
+    scope,
     total: Number(report.total || 0),
     addedToday: Number(report.addedToday || 0),
     assigned: Number(report.assigned || 0),
