@@ -193,12 +193,21 @@ export async function POST(request:Request){
  if(profile.role==="member"&&campaigns.some((c:any)=>c.created_by!==profile.id))return NextResponse.json({error:"You can only add campaigns you created."},{status:403});
  const recipients:any[]=[];
  for(let offset=0;true;offset+=1000){
-  const {data:page,error}=await admin.from("mail_merge_campaign_recipients").select("campaign_id,lead_id,status,sent_at,open_count,subject,body,sender_account_id,response_classification,outbound_email_accounts(id,email,employee_id)").in("campaign_id",ids).in("status",["Sent","Replied","Auto Response","Bounced"]).order("campaign_id",{ascending:true}).order("id",{ascending:true}).range(offset,offset+999);
-  if(error)return NextResponse.json({error:error.message},{status:500});
+  const {data:page,error}=await admin.from("mail_merge_campaign_recipients").select("id,campaign_id,lead_id,status,sent_at,open_count,subject,body,sender_account_id,response_classification").in("campaign_id",ids).in("status",["Sent","Replied","Auto Response","Bounced"]).order("campaign_id",{ascending:true}).order("id",{ascending:true}).range(offset,offset+999);
+  if(error){console.error("[campaign-intelligence] Add action failed: campaign_recipients",error);return NextResponse.json({error:"Unable to load campaign recipients.",query:"campaign_recipients",code:error.code||null,details:error.message||null},{status:500});}
   recipients.push(...(page||[]));
   if(!page||page.length<1000)break;
  }
- const leadIds=[...new Set(recipients.map((r:any)=>String(r.lead_id||"")).filter(Boolean))];
+ const accountIds=[...new Set(recipients.map((r:any)=>String(r.sender_account_id||"")).filter(Boolean))];
+ const accountRows:any[]=[];
+ for(let offset=0;offset<accountIds.length;offset+=1000){
+  const batch=accountIds.slice(offset,offset+1000);
+  const {data:page,error}=await admin.from("outbound_email_accounts").select("id,email,employee_id").in("id",batch);
+  if(error){console.error("[campaign-intelligence] Add action failed: sender_accounts",error);return NextResponse.json({error:"Unable to load sender accounts.",query:"sender_accounts",code:error.code||null,details:error.message||null},{status:500});}
+  accountRows.push(...(page||[]));
+ }
+ const accountById=new Map(accountRows.map((a:any)=>[String(a.id),a]));
+ for(const recipient of recipients)recipient.outbound_email_accounts=accountById.get(String(recipient.sender_account_id||""))||null; const leadIds=[...new Set(recipients.map((r:any)=>String(r.lead_id||"")).filter(Boolean))];
  const leads:any[]=[];
  for(let offset=0;offset<leadIds.length;offset+=1000){
   const batch=leadIds.slice(offset,offset+1000);
