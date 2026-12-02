@@ -78,9 +78,9 @@ export async function GET(request:Request){
    if(!page||page.length<1000)break;
   }
  }
- const leadIds=[...new Set(allRecipients.map((r:any)=>String(r.lead_id||"")).filter(Boolean))];
+ // Lead status is only needed for unsubscribe counts on the visible page.
+ // Do not fetch every historical lead just to render the campaign list.
  const leads:any[]=[];
- const leadIdBatchSize=100; for(let offset=0;offset<leadIds.length;offset+=leadIdBatchSize){const ids=leadIds.slice(offset,offset+leadIdBatchSize);const {data:page,error}=await admin.from("master_leads").select("id,country,current_status,response_classification,suppression_reason,last_contacted_at,last_replied_at").in("id",ids);if(error)return campaignQueryFailure("master_leads",error);leads.push(...(page||[]));}
  const sentEvents:any[]=[];
  const bounceEvents:any[]=[];
 
@@ -166,6 +166,18 @@ export async function GET(request:Request){
  const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
+ const visibleLeadIds=[...new Set(pageRows.flatMap((campaign:any)=>(recipientsByCampaign.get(String(campaign.id))||[]).map((recipient:any)=>String(recipient.lead_id||"")).filter(Boolean)))];
+ for(let offset=0;offset<visibleLeadIds.length;offset+=20){
+  const ids=visibleLeadIds.slice(offset,offset+20);
+  const {data:page,error}=await admin.from("master_leads").select("id,current_status").in("id",ids);
+  if(error)return campaignQueryFailure("visible_campaign_leads",error);
+  leads.push(...(page||[]));
+ }
+ const visibleUnsubscribedIds=new Set(leads.filter((lead:any)=>lead.current_status==="Unsubscribed").map((lead:any)=>String(lead.id)));
+ for(const campaign of pageRows){
+  const rs=recipientsByCampaign.get(String(campaign.id))||[];
+  campaign.metrics.unsubscribes=rs.filter((recipient:any)=>visibleUnsubscribedIds.has(String(recipient.lead_id||""))).length;
+ }
  return NextResponse.json({campaigns:pageRows,totals,batches:batches||[],accounts:accounts||[],pagination:{page:safePage,pageSize,totalCampaigns,pageCount},filters:{countries:[...new Set((campaigns||[]).map((c:any)=>c.country).filter(Boolean))],groups:[...new Set((campaigns||[]).map((c:any)=>c.campaign_group).filter(Boolean))]}});
 }
 
@@ -199,10 +211,10 @@ export async function POST(request:Request){
  for(const recipient of recipients)recipient.outbound_email_accounts=accountById.get(String(recipient.sender_account_id||""))||null; const leadIds=[...new Set(recipients.map((r:any)=>String(r.lead_id||"")).filter(Boolean))];
  const leads:any[]=[];
  // Keep PostgREST URL filters small; large UUID IN lists can exceed proxy/request limits.
- const leadIdBatchSize=100;
+ const leadIdBatchSize=20;
  for(let offset=0;offset<leadIds.length;offset+=leadIdBatchSize){
   const batch=leadIds.slice(offset,offset+leadIdBatchSize);
-  const {data:page,error}=await admin.from("master_leads").select("id,response_classification,current_status").in("id",batch).order("id",{ascending:true});
+  const {data:page,error}=await admin.from("master_leads").select("id,response_classification,current_status").in("id",batch);
   if(error){console.error("[campaign-intelligence] Add action failed: master_leads",error);return NextResponse.json({error:"Unable to load lead response classifications.",query:"master_leads",code:error.code||null,details:error.message||null,hint:error.hint||null},{status:500});}
   leads.push(...(page||[]));
  }
