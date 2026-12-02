@@ -88,6 +88,31 @@ export async function POST(request: Request) {
   }
 
   const updates = normalized.filter(hasId);
+  if (updates.length) {
+    const ids = updates.map((row: { id: string }) => row.id);
+    const { data: existingRows, error: existingError } = await admin
+      .from("outbound_activities")
+      .select("id,activity_date,channel,region,employee_id")
+      .in("id", ids);
+    if (existingError) {
+      console.error("[outbound/data] date-scope validation failed:", existingError);
+      return NextResponse.json({ error: "Unable to verify the date and country of the rows being updated." }, { status: 500 });
+    }
+    const existingById = new Map((existingRows ?? []).map((row: any) => [String(row.id), row]));
+    const invalidUpdate = updates.find((row: any) => {
+      const existing: any = existingById.get(row.id);
+      return !existing
+        || String(existing.activity_date).slice(0, 10) !== row.activity_date
+        || (existing.channel || "cold_email") !== row.channel
+        || String(existing.region || "") !== row.region
+        || (profile.role === "member" && existing.employee_id !== profile.id);
+    });
+    if (invalidUpdate) {
+      return NextResponse.json({
+        error: "A saved row no longer belongs to this date and country workspace. Reload the selected date before saving; no rows were changed."
+      }, { status: 409 });
+    }
+  }
   const inserts = normalized.filter((r: (typeof normalized)[number]) => !r.id).map(({ id: _id, ...values }: (typeof normalized)[number]) => values);
   if (updates.length) {
     // Bound database concurrency: firing one request per spreadsheet row can
