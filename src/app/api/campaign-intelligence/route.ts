@@ -198,8 +198,10 @@ export async function POST(request:Request){
  const accountById=new Map(accountRows.map((a:any)=>[String(a.id),a]));
  for(const recipient of recipients)recipient.outbound_email_accounts=accountById.get(String(recipient.sender_account_id||""))||null; const leadIds=[...new Set(recipients.map((r:any)=>String(r.lead_id||"")).filter(Boolean))];
  const leads:any[]=[];
- for(let offset=0;offset<leadIds.length;offset+=1000){
-  const batch=leadIds.slice(offset,offset+1000);
+ // Keep PostgREST URL filters small; large UUID IN lists can exceed proxy/request limits.
+ const leadIdBatchSize=100;
+ for(let offset=0;offset<leadIds.length;offset+=leadIdBatchSize){
+  const batch=leadIds.slice(offset,offset+leadIdBatchSize);
   const {data:page,error}=await admin.from("master_leads").select("id,response_classification,current_status").in("id",batch).order("id",{ascending:true});
   if(error){console.error("[campaign-intelligence] Add action failed: master_leads",error);return NextResponse.json({error:"Unable to load lead response classifications.",query:"master_leads",code:error.code||null,details:error.message||null,hint:error.hint||null},{status:500});}
   leads.push(...(page||[]));
