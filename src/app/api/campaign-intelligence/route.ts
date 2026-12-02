@@ -16,6 +16,8 @@ export async function GET(request:Request){
  const auth=await requireOutboundUser(request);if("error" in auth)return auth.error;
  const {admin,profile}=auth;const {searchParams}=new URL(request.url);
  const country=searchParams.get("country")||"",group=searchParams.get("group")||"",account=searchParams.get("account")||"";
+ const requestedPage=Math.max(1,Number(searchParams.get("page")||1)||1);
+ const pageSize=10;
  let accountCampaignIds:string[]|null=null;
  if(account){
   const ids=new Set<string>();
@@ -160,7 +162,11 @@ export async function GET(request:Request){
   return {...c,metrics:{imported:0,recipients:rs.length,eligible,pending,ready,queued,sending,retryable,failed,skipped,suppressed,sent,opens,replies,autoResponses,positive,neutral,negative,bounces:bounced,unsubscribes,completion_rate:eligible?Math.min(100,sent/eligible*100):0,completion_time:c.completed_at&&c.started_at?Math.max(0,new Date(c.completed_at).getTime()-new Date(c.started_at).getTime()):null,status_counts:{Ready:ready,Queued:queued,Sending:sending,Sent:sent,Replied:replies,"Auto Response":autoResponses,Failed:failed,Bounced:bounced,Suppressed:suppressed,Skipped:skipped},data_integrity:{accounted,unaccounted:Math.max(0,rs.length-accounted)},pause_reason:pauseReason(c,rs)}};
  });
  const totals=rows.reduce((a:any,r:any)=>{for(const k of Object.keys(r.metrics))if(typeof r.metrics[k]==="number")a[k]=(a[k]||0)+r.metrics[k];return a},{});
- return NextResponse.json({campaigns:rows,totals,batches:batches||[],accounts:accounts||[],filters:{countries:[...new Set((campaigns||[]).map((c:any)=>c.country).filter(Boolean))],groups:[...new Set((campaigns||[]).map((c:any)=>c.campaign_group).filter(Boolean))]}});
+ const totalCampaigns=rows.length;
+ const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
+ const safePage=Math.min(requestedPage,pageCount);
+ const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
+ return NextResponse.json({campaigns:pageRows,totals,batches:batches||[],accounts:accounts||[],pagination:{page:safePage,pageSize,totalCampaigns,pageCount},filters:{countries:[...new Set((campaigns||[]).map((c:any)=>c.country).filter(Boolean))],groups:[...new Set((campaigns||[]).map((c:any)=>c.campaign_group).filter(Boolean))]}});
 }
 
 export async function POST(request:Request){
