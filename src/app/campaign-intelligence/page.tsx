@@ -27,9 +27,8 @@ export default function CampaignIntelligence() {
   const [token, setToken] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [campaignPage, setCampaignPage] = useState(1);
-  const pageSize = 10;
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
-  const visibleRows = rows.slice((campaignPage - 1) * pageSize, campaignPage * pageSize);
+  const [pageCount, setPageCount] = useState(1);
+  const [totalCampaigns, setTotalCampaigns] = useState(0);
   const [totals, setTotals] = useState<any>({});
   const [countries, setCountries] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
@@ -44,18 +43,20 @@ export default function CampaignIntelligence() {
   const [retryingCampaignId, setRetryingCampaignId] = useState("");
 
   const load = useCallback(
-    async (t = token) => {
+    async (t = token, requestedPage = 1) => {
       if (!t) return;
       setBusy(true);
       try {
-        const params = new URLSearchParams({ country, group });
+        const params = new URLSearchParams({ country, group, page: String(requestedPage) });
         const response = await fetch("/api/campaign-intelligence?" + params, {
           headers: { Authorization: "Bearer " + t },
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
         setRows(data.campaigns || []);
-        setCampaignPage(1);
+        setCampaignPage(data.pagination?.page || requestedPage);
+        setPageCount(data.pagination?.pageCount || 1);
+        setTotalCampaigns(data.pagination?.totalCampaigns || 0);
         setTotals(data.totals || {});
         setCountries(data.filters?.countries || []);
         setGroups(data.filters?.groups || []);
@@ -357,7 +358,7 @@ export default function CampaignIntelligence() {
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map((row, index) => (
+                {rows.map((row, index) => (
                   <tr
                     key={row.id}
                     className="os-row-enter border-t border-blue-50 transition hover:bg-blue-50/50"
@@ -465,17 +466,16 @@ export default function CampaignIntelligence() {
                 ))}
               </tbody>
             </table>
-            {rows.length > 0 && (
+            {totalCampaigns > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-50 px-4 py-3 text-sm">
-                <span className="text-slate-500">Showing {(campaignPage - 1) * pageSize + 1}–{Math.min(campaignPage * pageSize, rows.length)} of {rows.length} campaigns. Lifetime metrics include all matching campaigns.</span>
+                <span className="text-slate-500">Showing {(campaignPage - 1) * 10 + 1}–{Math.min(campaignPage * 10, totalCampaigns)} of {totalCampaigns} campaigns. Lifetime metrics include all matching campaigns.</span>
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setCampaignPage((page) => Math.max(1, page - 1))} disabled={campaignPage === 1} className="rounded-lg border border-blue-100 px-3 py-2 font-semibold disabled:opacity-40">Previous</button>
+                  <button type="button" onClick={() => load(token, Math.max(1, campaignPage - 1))} disabled={busy || campaignPage <= 1} className="rounded-lg border border-blue-100 px-3 py-2 font-semibold disabled:opacity-40">Previous</button>
                   <span className="min-w-20 text-center text-xs font-bold text-slate-600">Page {campaignPage} of {pageCount}</span>
-                  <button type="button" onClick={() => setCampaignPage((page) => Math.min(pageCount, page + 1))} disabled={campaignPage === pageCount} className="rounded-lg border border-blue-100 px-3 py-2 font-semibold disabled:opacity-40">Next</button>
+                  <button type="button" onClick={() => load(token, Math.min(pageCount, campaignPage + 1))} disabled={busy || campaignPage >= pageCount} className="rounded-lg border border-blue-100 px-3 py-2 font-semibold disabled:opacity-40">Next</button>
                 </div>
               </div>
             )}
-            {!rows.length && (
             {!rows.length && (
               <div className="os-empty p-12 text-center text-sm text-slate-400">
                 <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full bg-blue-50">
