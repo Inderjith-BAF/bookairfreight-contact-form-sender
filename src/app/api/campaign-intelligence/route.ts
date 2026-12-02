@@ -81,21 +81,6 @@ export async function GET(request:Request){
  const leadIdBatchSize=100; for(let offset=0;offset<leadIds.length;offset+=leadIdBatchSize){const ids=leadIds.slice(offset,offset+leadIdBatchSize);const {data:page,error}=await admin.from("master_leads").select("id,country,current_status,response_classification,suppression_reason,last_contacted_at,last_replied_at").in("id",ids);if(error)return campaignQueryFailure("master_leads",error);leads.push(...(page||[]));}
  const sentEvents:any[]=[];
  const bounceEvents:any[]=[];
- for(let campaignOffset=0;campaignOffset<campaignIds.length;campaignOffset+=campaignIdBatchSize){
-  const ids=campaignIds.slice(campaignOffset,campaignOffset+campaignIdBatchSize);
-  for(let offset=0;;offset+=1000){
-   const {data:page,error}=await admin.from("mail_merge_events").select("campaign_id,campaign_recipient_id,event_type").in("campaign_id",ids).eq("event_type","sent").order("campaign_id",{ascending:true}).order("id",{ascending:true}).range(offset,offset+999);
-   if(error)return campaignQueryFailure("sent_mail_merge_events",error);
-   sentEvents.push(...(page||[]));
-   if(!page||page.length<1000)break;
-  }
-  for(let offset=0;;offset+=1000){
-   const {data:page,error}=await admin.from("mail_merge_events").select("campaign_id,campaign_recipient_id,event_type").in("campaign_id",ids).ilike("event_type","%bounce%").order("campaign_id",{ascending:true}).order("id",{ascending:true}).range(offset,offset+999);
-   if(error)return campaignQueryFailure("bounce_mail_merge_events",error);
-   bounceEvents.push(...(page||[]));
-   if(!page||page.length<1000)break;
-  }
- }
 
  const accountMap=new Map((accounts||[]).map((a:any)=>[String(a.id),a]));
  const leadMap=new Map((leads||[]).map((l:any)=>[String(l.id),l]));
@@ -159,10 +144,8 @@ export async function GET(request:Request){
  };
  const rows=cs.map((c:any)=>{
   const rs=recipientsByCampaign.get(String(c.id))||[];
-  const sentFromEvents=sentByCampaign.get(String(c.id))||new Set();
   const sentRecipients=rs.filter((r:any)=>Boolean(r.sent_at)||SENT_STATUSES.has(String(r.status)));
-  const sentIds=new Set([...Array.from(sentFromEvents),...sentRecipients.map((r:any)=>String(r.id))]);
-  const sent=sentIds.size;
+  const sent=sentRecipients.length;
   const bounceIds=new Set([
     ...rs.filter((r:any)=>r.status==="Bounced").map((r:any)=>String(r.id)),
     ...Array.from(bounceIdsByCampaign.get(String(c.id))||[])
@@ -258,16 +241,16 @@ export async function POST(request:Request){
     const subject=String(sentRows[0]?.subject||campaign.subject||"").trim();
     const content=String(sentRows[0]?.body||campaign.body||"").trim();
     const stage=String(campaign.campaign_group||"").trim();
-    const row={activity_date:day,employee_id:account.employee_id||campaign.created_by,employee_name:String(names.get(account.employee_id)||profile.full_name||""),email_account_text:account.email,prospect_email:account.email,company:campaign.name,region:campaign.country,lead_source:"Mail Merge",campaign:campaign.campaign_group||campaign.name,stage,subject,content,outreach_volume:sentRows.length,open_count:opens,open_rate:sentRows.length?opens/sentRows.length*100:0,positive_replies:classified("Positive"),neutral_replies:classified("Neutral"),negative_replies:classified("Negative"),unsubscribes,bounced,auto_responses:autoResponses,clicks:0,bounce_rate:sentRows.length?bounced/sentRows.length*100:0,qualified_leads:0,follow_ups:0,freshness:"fresh",response_note:"",channel:"cold_email"};
-    const {data:existing,error:existingError}=await admin.from("outbound_activities").select("id").eq("channel","cold_email").eq("region",campaign.country).eq("company",campaign.name).eq("email_account_text",account.email).eq("activity_date",day).eq("subject",subject).eq("content",content).eq("stage",stage).limit(1);
-    if(existingError)return NextResponse.json({error:existingError.message},{status:500});
+    const row={activity_date:day,employee_id:account.employee_id||campaign.created_by,email_account_id:accountRows[0].sender_account_id,employee_name:String(names.get(account.employee_id)||profile.full_name||""),email_account_text:account.email,prospect_email:account.email,company:campaign.name,region:campaign.country,lead_source:"Mail Merge",campaign:campaign.campaign_group||campaign.name,stage,subject,content,outreach_volume:sentRows.length,open_count:opens,open_rate:sentRows.length?opens/sentRows.length*100:0,positive_replies:classified("Positive"),neutral_replies:classified("Neutral"),negative_replies:classified("Negative"),unsubscribes,bounced,auto_responses:autoResponses,clicks:0,bounce_rate:sentRows.length?bounced/sentRows.length*100:0,qualified_leads:0,follow_ups:0,freshness:"fresh",response_note:"",channel:"cold_email"};
+    const {data:existing,error:existingError}=await admin.from("outbound_activities").select("id").eq("channel","cold_email").eq("email_account_id",accountRows[0].sender_account_id).eq("activity_date",day).eq("company",campaign.name).eq("region",campaign.country||"").eq("stage",stage).eq("subject",subject).limit(1);
+    if(existingError){console.error("[campaign-intelligence] Existing outbound lookup failed",existingError);return NextResponse.json({error:"Unable to check existing My Outbound rows.",query:"existing_outbound_activity",code:existingError.code||null,details:existingError.message||null},{status:500});}
     if(existing?.length){
      const {error:updateError}=await admin.from("outbound_activities").update(row).eq("id",existing[0].id);
-     if(updateError)return NextResponse.json({error:updateError.message},{status:500});
+     if(updateError){console.error("[campaign-intelligence] Update outbound row failed",updateError);return NextResponse.json({error:"Unable to update My Outbound row.",query:"update_outbound_activity",code:updateError.code||null,details:updateError.message||null},{status:500});}
      updated++;
     }else{
      const {error:insertError}=await admin.from("outbound_activities").insert(row);
-     if(insertError)return NextResponse.json({error:insertError.message},{status:500});
+     if(insertError){console.error("[campaign-intelligence] Insert outbound row failed",insertError);return NextResponse.json({error:"Unable to create My Outbound row.",query:"insert_outbound_activity",code:insertError.code||null,details:insertError.message||null},{status:500});}
      added++;
     }
    }
