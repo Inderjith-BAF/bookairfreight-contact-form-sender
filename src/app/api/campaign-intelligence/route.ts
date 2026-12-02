@@ -177,7 +177,7 @@ export async function POST(request:Request){
  if(body?.activityDate&&!requestedDate)return NextResponse.json({error:"Report date must be a valid YYYY-MM-DD date."},{status:400});
  if(!ids.length||ids.length>100)return NextResponse.json({error:"Select between 1 and 100 campaigns."},{status:400});
  const {data:campaigns,error:campaignError}=await admin.from("mail_merge_campaigns").select("*").in("id",ids);
- if(campaignError)return NextResponse.json({error:campaignError.message},{status:500});
+ if(campaignError){console.error("[campaign-intelligence] Add action failed: selected_campaigns",campaignError);return NextResponse.json({error:"Unable to load selected campaigns.",query:"selected_campaigns",code:campaignError.code||null,details:campaignError.message||null,hint:campaignError.hint||null},{status:500});}
  if(!campaigns?.length)return NextResponse.json({error:"No selected campaigns were found."},{status:404});
  if(profile.role==="member"&&campaigns.some((c:any)=>c.created_by!==profile.id))return NextResponse.json({error:"You can only add campaigns you created."},{status:403});
  const recipients:any[]=[];
@@ -201,11 +201,12 @@ export async function POST(request:Request){
  for(let offset=0;offset<leadIds.length;offset+=1000){
   const batch=leadIds.slice(offset,offset+1000);
   const {data:page,error}=await admin.from("master_leads").select("id,response_classification,current_status").in("id",batch).order("id",{ascending:true});
-  if(error)return NextResponse.json({error:error.message},{status:500});
+  if(error){console.error("[campaign-intelligence] Add action failed: master_leads",error);return NextResponse.json({error:"Unable to load lead response classifications.",query:"master_leads",code:error.code||null,details:error.message||null,hint:error.hint||null},{status:500});}
   leads.push(...(page||[]));
  }
  const leadById=new Map((leads||[]).map((l:any)=>[String(l.id),l]));
- const {data:profiles}=await admin.from("outbound_profiles").select("id,full_name");
+ const {data:profiles,error:profilesError}=await admin.from("outbound_profiles").select("id,full_name");
+ if(profilesError){console.error("[campaign-intelligence] Add action failed: outbound_profiles",profilesError);return NextResponse.json({error:"Unable to load employee names.",query:"outbound_profiles",code:profilesError.code||null,details:profilesError.message||null,hint:profilesError.hint||null},{status:500});}
  const names=new Map((profiles||[]).map((p:any)=>[p.id,p.full_name]));
  let added=0,updated=0,noSent=0;
  const recipientsByCampaign=new Map<string,any[]>();
