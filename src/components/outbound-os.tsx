@@ -80,7 +80,7 @@ export function OutboundOS(){
  const [selectedSequence,setSelectedSequence]=useState("");
  const [importYear,setImportYear]=useState(new Date().getFullYear()); const [importPreview,setImportPreview]=useState<any[]>([]); const [importFile,setImportFile]=useState(""); const [importing,setImporting]=useState(false); const [importMessage,setImportMessage]=useState("");
  const [newUser,setNewUser]=useState({full_name:"",email:"",password:"",role:"member",accounts:""}); const [teamMessage,setTeamMessage]=useState("");
-  const [dateFrom,setDateFrom]=useState(()=>localToday()); const [dateTo,setDateTo]=useState(()=>localToday());
+  const [dateFrom,setDateFrom]=useState(()=>localToday()); const [dateTo,setDateTo]=useState(()=>localToday()); const [activitiesLoadedFor,setActivitiesLoadedFor]=useState("");
 
  const load=useCallback(async(token:string,signal?:AbortSignal)=>{
    const res=await fetch("/api/outbound/data?includeActivities=false",{headers:{Authorization:"Bearer "+token},signal});
@@ -92,7 +92,7 @@ export function OutboundOS(){
    const params=new URLSearchParams({from:dateFrom,to:dateTo,includeActivities:"true"});
    const res=await fetch("/api/outbound/data?"+params.toString(),{headers:{Authorization:"Bearer "+token},signal});
    const data=await res.json();if(!res.ok)throw new Error(data.error||"Unable to load activity records");
-   setActivities(data.activities||[]);
+   setActivities(data.activities||[]);setActivitiesLoadedFor(`${dateFrom}:${dateTo}`);
  },[dateFrom,dateTo]);
  useEffect(()=>{if(!session)return;const controller=new AbortController();load(session.access_token,controller.signal).catch(e=>{if(e instanceof Error&&e.name==="AbortError")return;setAuthError(e instanceof Error?e.message:"Unable to load.")});return()=>controller.abort()},[session,load]);
  useEffect(()=>{
@@ -100,7 +100,7 @@ export function OutboundOS(){
    const needsActivities=tab==="command"||tab==="intelligence"||tab==="my"||tab==="team";
    if(!needsActivities){setActivities([]);return;}
    const controller=new AbortController();
-   setActivities([]);
+   setActivities([]);setActivitiesLoadedFor("");
    loadActivities(session.access_token,controller.signal).catch(e=>{if(e instanceof Error&&e.name==="AbortError")return;setAuthError(e instanceof Error?e.message:"Unable to load activity records.")});
    return()=>controller.abort();
  },[dateFrom,dateTo,session,tab,loadActivities]);
@@ -138,7 +138,7 @@ export function OutboundOS(){
     {tab==="daily"&&<Report title="Daily Consolidated" subtitle="A full operating picture across markets, lead sources, content and subject lines." stats={stats} openRate={openRate} replyRate={replyRate} bounceRate={bounceRate} activities={activities} team={team} profile={profile} session={session} sequences={sequences} showPreviousCampaign dateFrom={dateFrom} dateTo={dateTo} setDateFrom={setDateFrom} setDateTo={setDateTo}/>}
     {tab==="weekly"&&<Report title="Weekly Report" subtitle="Week-level patterns, response mix and decision signals." stats={stats} openRate={openRate} replyRate={replyRate} bounceRate={bounceRate} activities={activities} team={team} profile={profile} session={session} sequences={sequences} dateFrom={dateFrom} dateTo={dateTo} setDateFrom={setDateFrom} setDateTo={setDateTo}/>}
     {tab==="monthly"&&<Report title="Monthly Report" subtitle="Monthly performance with historical context." stats={stats} openRate={openRate} replyRate={replyRate} bounceRate={bounceRate} activities={activities} team={team} profile={profile} session={session} sequences={sequences} dateFrom={dateFrom} dateTo={dateTo} setDateFrom={setDateFrom} setDateTo={setDateTo}/>}
-    {tab==="forms"&&<div className="glass lift rounded-3xl p-8 shimmer"><p className="text-[10px] font-black uppercase tracking-[.3em] text-cyan-300">Contact form channel</p><h2 className="mt-2 text-2xl font-black">Open the contact-form control room</h2><p className="mt-2 max-w-2xl text-sm text-slate-500">Your existing form automation remains available as a separate controlled workspace. CAPTCHA and anti-bot challenges stay in the human-review queue.</p><Link href="/forms" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-lime-300 px-4 py-3 text-sm font-black text-slate-950">Open Contact Forms →</Link></div>}{tab==="my"&&<Entry sequences={visibleSequences} selectedSequence={selectedSequence} setSelectedSequence={setSelectedSequence} selected={selected} saveRows={saveRows} activities={activities} viewDate={dateFrom} setViewDate={(d:string)=>{setDateFrom(d);setDateTo(d)}} profileId={profile.id} accessToken={session.access_token} refresh={async()=>{if(!session)return;await load(session.access_token);await loadActivities(session.access_token)}}/>}
+    {tab==="forms"&&<div className="glass lift rounded-3xl p-8 shimmer"><p className="text-[10px] font-black uppercase tracking-[.3em] text-cyan-300">Contact form channel</p><h2 className="mt-2 text-2xl font-black">Open the contact-form control room</h2><p className="mt-2 max-w-2xl text-sm text-slate-500">Your existing form automation remains available as a separate controlled workspace. CAPTCHA and anti-bot challenges stay in the human-review queue.</p><Link href="/forms" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-lime-300 px-4 py-3 text-sm font-black text-slate-950">Open Contact Forms →</Link></div>}{tab==="my"&&<Entry sequences={visibleSequences} selectedSequence={selectedSequence} setSelectedSequence={setSelectedSequence} selected={selected} saveRows={saveRows} activities={activities} viewDate={dateFrom} setViewDate={(d:string)=>{setDateFrom(d);setDateTo(d)}} profileId={profile.id} accessToken={session.access_token} refresh={async()=>{if(!session)return;await load(session.access_token);await loadActivities(session.access_token)}} activitiesLoadedFor={activitiesLoadedFor}/> }
     {tab==="import"&&<Historical importYear={importYear} setImportYear={setImportYear} importFile={importFile} preview={importPreview} message={importMessage} parse={parseWorkbook} importing={importing} doImport={importHistorical}/>}
     {tab==="team"&&<Team team={team} stats={employeeStats} newUser={newUser} setNewUser={setNewUser} createUser={createUser} message={teamMessage} saveUser={updateUser}/>}
    </section>
@@ -293,7 +293,7 @@ function activityToRow(a:OutboundActivity,sequences:Sequence[]):Row{
   region:a.region||"",country:a.region||"",channel:a.channel||"cold_email",positive_entry:pc.positive?pc.positive+"pc":String(n(a.positive_replies)),neutral_entry:pc.neutral?pc.neutral+"pc":String(n(a.neutral_replies)),negative_entry:pc.negative?pc.negative+"pc":String(n(a.negative_replies))
  };
 }
-function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows,activities,viewDate,setViewDate,profileId,accessToken,refresh}:any){
+function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows,activities,viewDate,setViewDate,profileId,accessToken,refresh,activitiesLoadedFor}:any){
  const [tiles,setTiles]=useState<{country:string;rows:Row[]}[]>([]);
  const [deleteDialog,setDeleteDialog]=useState<{message:string;run:()=>Promise<void>}|null>(null);
  const [contactFormOpen,setContactFormOpen]=useState(false);
@@ -314,6 +314,7 @@ function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows
  const [messages,setMessages]=useState<Record<string,string>>({});
  const [savedSignatures,setSavedSignatures]=useState<Record<string,string>>({});
  const hydratedRef=useRef(false);
+ const hydratedKeyRef=useRef("");
  const draftKey=`baf-outbound-draft:${profileId}:${viewDate}`;
 
  const serverTiles=useCallback(()=>{
@@ -328,6 +329,7 @@ function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows
  },[activities,viewDate,sequences]);
 
  const hydrate=useCallback(()=>{
+  if(activitiesLoadedFor!==`${viewDate}:${viewDate}`)return;
   const saved=serverTiles();
   const savedMap=Object.fromEntries(saved.map(tile=>[tile.country,tileSignature(tile.rows)]));
   let restored: {country:string;rows:Row[]}[]|null=null;
@@ -345,12 +347,13 @@ function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows
   setSavedSignatures(savedMap);
   setMessages({});
   hydratedRef.current=true;
- },[serverTiles,draftKey]);
+  hydratedKeyRef.current=draftKey;
+ },[serverTiles,draftKey,activitiesLoadedFor,viewDate]);
 
  useEffect(()=>{hydrate()},[hydrate]);
 
  useEffect(()=>{
-  if(!hydratedRef.current)return;
+  if(!hydratedRef.current||hydratedKeyRef.current!==draftKey)return;
   try{window.localStorage.setItem(draftKey,JSON.stringify(tiles))}catch{}
  },[tiles,draftKey]);
 
@@ -371,7 +374,7 @@ function Entry({sequences,selectedSequence,setSelectedSequence,selected,saveRows
   const tile=tiles.find(t=>t.country===country);if(!tile)return;
   setSavingCountry(country);setMessages(m=>({...m,[country]:""}));
   try{
-   const count=await saveRows(country,tile.rows);
+   const count=await saveRows(country,tile.rows.map((row:Row)=>({...row,activity_date:viewDate})));
    setSavedSignatures(m=>({...m,[country]:tileSignature(tile.rows)}));
    setMessages(m=>({...m,[country]:count+" rows saved."}));
    try{
