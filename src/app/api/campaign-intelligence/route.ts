@@ -167,11 +167,11 @@ export async function GET(request:Request){
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
  const visibleLeadIds=[...new Set(pageRows.flatMap((campaign:any)=>(recipientsByCampaign.get(String(campaign.id))||[]).map((recipient:any)=>String(recipient.lead_id||"")).filter(Boolean)))];
- for(let offset=0;offset<visibleLeadIds.length;offset+=20){
-  const ids=visibleLeadIds.slice(offset,offset+20);
-  const {data:page,error}=await admin.from("master_leads").select("id,current_status").in("id",ids);
-  if(error)return campaignQueryFailure("visible_campaign_leads",error);
-  leads.push(...(page||[]));
+ const visibleLeadBatches=Array.from({length:Math.ceil(visibleLeadIds.length/20)},(_,index)=>visibleLeadIds.slice(index*20,index*20+20));
+ const visibleLeadResults=await Promise.all(visibleLeadBatches.map((ids)=>admin.from("master_leads").select("id,current_status").in("id",ids)));
+ for(const result of visibleLeadResults){
+  if(result.error)return campaignQueryFailure("visible_campaign_leads",result.error);
+  leads.push(...(result.data||[]));
  }
  const visibleUnsubscribedIds=new Set(leads.filter((lead:any)=>lead.current_status==="Unsubscribed").map((lead:any)=>String(lead.id)));
  for(const campaign of pageRows){
@@ -212,11 +212,11 @@ export async function POST(request:Request){
  const leads:any[]=[];
  // Keep PostgREST URL filters small; large UUID IN lists can exceed proxy/request limits.
  const leadIdBatchSize=20;
- for(let offset=0;offset<leadIds.length;offset+=leadIdBatchSize){
-  const batch=leadIds.slice(offset,offset+leadIdBatchSize);
-  const {data:page,error}=await admin.from("master_leads").select("id,response_classification,current_status").in("id",batch);
-  if(error){console.error("[campaign-intelligence] Add action failed: master_leads",error);return NextResponse.json({error:"Unable to load lead response classifications.",query:"master_leads",code:error.code||null,details:error.message||null,hint:error.hint||null},{status:500});}
-  leads.push(...(page||[]));
+ const leadBatches=Array.from({length:Math.ceil(leadIds.length/leadIdBatchSize)},(_,index)=>leadIds.slice(index*leadIdBatchSize,index*leadIdBatchSize+leadIdBatchSize));
+ const leadResults=await Promise.all(leadBatches.map((batch)=>admin.from("master_leads").select("id,response_classification,current_status").in("id",batch)));
+ for(const result of leadResults){
+  if(result.error){const error=result.error;console.error("[campaign-intelligence] Add action failed: master_leads",error);return NextResponse.json({error:"Unable to load lead response classifications.",query:"master_leads",code:error.code||null,details:error.message||null,hint:error.hint||null},{status:500});}
+  leads.push(...(result.data||[]));
  }
  const leadById=new Map((leads||[]).map((l:any)=>[String(l.id),l]));
  const {data:profiles,error:profilesError}=await admin.from("outbound_profiles").select("id,full_name");
