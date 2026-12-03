@@ -22,10 +22,12 @@ type Row = {
   status: string;
   metrics: any;
 };
+type RecentReply = { id: string; campaignId: string; campaignName: string; country: string; campaignGroup: string; leadEmail: string; company: string; subject: string; receivedAt: string };
 
 export default function CampaignIntelligence() {
   const [token, setToken] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
+  const [recentReplies, setRecentReplies] = useState<RecentReply[]>([]);
   const [campaignPage, setCampaignPage] = useState(1);
   const [pageCount, setPageCount] = useState(1);
   const [totalCampaigns, setTotalCampaigns] = useState(0);
@@ -54,6 +56,7 @@ export default function CampaignIntelligence() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
         setRows(data.campaigns || []);
+        setRecentReplies(data.recentReplies || []);
         setCampaignPage(data.pagination?.page || requestedPage);
         setPageCount(data.pagination?.pageCount || 1);
         setTotalCampaigns(data.pagination?.totalCampaigns || 0);
@@ -96,9 +99,9 @@ export default function CampaignIntelligence() {
     ["Bounces", totals.bounces || 0, ShieldAlert],
   ];
 
-  async function syncCampaignReplies(campaign: Row) {
+  async function syncAllMailboxes() {
     if (!token || busy || syncingCampaignId) return;
-    setSyncingCampaignId(campaign.id);
+    setSyncingCampaignId("all");
     setErr("");
     setActionMsg("");
 
@@ -111,9 +114,7 @@ export default function CampaignIntelligence() {
       if (!response.ok) {
         throw new Error(data.error || "Reply sync failed");
       }
-      setActionMsg(
-        `Reply sync completed for "${campaign.name}". ${data.message || "Mailbox sync completed."}`,
-      );
+      setActionMsg("");
       await load(token);
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Reply sync failed");
@@ -202,17 +203,23 @@ export default function CampaignIntelligence() {
               and suppression outcomes.
             </p>
           </div>
-          <button
-            onClick={() => load()}
-            className="rounded-xl border border-blue-100 p-3 text-indigo-600"
-            aria-label="Refresh campaign intelligence"
-          >
-            {busy ? (
-              <RefreshCw className="animate-spin" size={18} />
-            ) : (
-              <RefreshCw size={18} />
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={syncAllMailboxes}
+              disabled={busy || !!syncingCampaignId || !!retryingCampaignId}
+              className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {syncingCampaignId === "all" ? "Syncing all inboxes…" : "Sync all inboxes"}
+            </button>
+            <button
+              onClick={() => load()}
+              className="rounded-xl border border-blue-100 p-3 text-indigo-600"
+              aria-label="Refresh campaign intelligence"
+            >
+              {busy ? <RefreshCw className="animate-spin" size={18} /> : <RefreshCw size={18} />}
+            </button>
+          </div>
         </header>
 
         <div className="os-stagger mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
@@ -231,6 +238,33 @@ export default function CampaignIntelligence() {
             </div>
           ))}
         </div>
+
+        <section className="mb-5 overflow-hidden rounded-2xl border border-indigo-100 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-50 px-5 py-4">
+            <div>
+              <h2 className="font-black text-slate-800">Reply Inbox</h2>
+              <p className="mt-1 text-xs text-slate-500">Latest replies found across connected mailboxes, grouped by their original campaign</p>
+            </div>
+            <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-black text-indigo-700">{recentReplies.length} recent replies</span>
+          </div>
+          {recentReplies.length ? (
+            <div className="divide-y divide-slate-100">
+              {recentReplies.slice(0, 20).map((reply) => (
+                <div key={reply.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 hover:bg-blue-50/50">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-indigo-700">{reply.campaignName}</span>
+                      {reply.campaignGroup && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{reply.campaignGroup}</span>}
+                    </div>
+                    <div className="mt-1 truncate text-sm text-slate-700">{reply.leadEmail}{reply.company ? " · " + reply.company : ""}</div>
+                    {reply.subject && <div className="mt-0.5 truncate text-xs text-slate-500">{reply.subject}</div>}
+                  </div>
+                  <time className="whitespace-nowrap text-xs text-slate-400">{new Date(reply.receivedAt).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          ) : <div className="px-5 py-8 text-center text-sm text-slate-400">No replies recorded yet. Use “Sync all inboxes” to check every connected Gmail inbox.</div>}
+        </section>
 
         <div className="os-filter mb-5 flex flex-wrap gap-3 rounded-2xl border border-blue-100 bg-white p-4">
           <select
@@ -451,14 +485,7 @@ export default function CampaignIntelligence() {
                               {retryingCampaignId === row.id ? "Retrying…" : "Retry remaining"}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => syncCampaignReplies(row)}
-                            disabled={busy || !!syncingCampaignId || !!retryingCampaignId}
-                            className="whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50"
-                          >
-                            {syncingCampaignId === row.id ? "Syncing…" : "Sync replies"}
-                          </button>
+                          
                         </div>
                       </div>
                     </td>
