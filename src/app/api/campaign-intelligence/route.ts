@@ -178,7 +178,28 @@ export async function GET(request:Request){
   const rs=recipientsByCampaign.get(String(campaign.id))||[];
   campaign.metrics.unsubscribes=rs.filter((recipient:any)=>visibleUnsubscribedIds.has(String(recipient.lead_id||""))).length;
  }
- return NextResponse.json({campaigns:pageRows,totals,batches:batches||[],accounts:accounts||[],pagination:{page:safePage,pageSize,totalCampaigns,pageCount},filters:{countries:[...new Set((campaigns||[]).map((c:any)=>c.country).filter(Boolean))],groups:[...new Set((campaigns||[]).map((c:any)=>c.campaign_group).filter(Boolean))]}});
+ const {data:replyEvents,error:replyEventsError}=await admin.from("mail_merge_events")
+  .select("id,campaign_id,lead_id,sender_account_id,created_at,details")
+  .eq("event_type","reply").order("created_at",{ascending:false}).limit(200);
+ if(replyEventsError)return campaignQueryFailure("recent_reply_events",replyEventsError);
+ const replyCampaignIds=[...new Set((replyEvents||[]).map((event:any)=>String(event.campaign_id||"")).filter(Boolean))];
+ const replyLeadIds=[...new Set((replyEvents||[]).map((event:any)=>String(event.lead_id||"")).filter(Boolean))];
+ const [{data:replyCampaigns,error:replyCampaignsError},{data:replyLeads,error:replyLeadsError}]=await Promise.all([
+  replyCampaignIds.length?admin.from("mail_merge_campaigns").select("id,name,created_by,country,campaign_group").in("id",replyCampaignIds):Promise.resolve({data:[],error:null}),
+  replyLeadIds.length?admin.from("master_leads").select("id,email,company").in("id",replyLeadIds):Promise.resolve({data:[],error:null})
+ ]);
+ if(replyCampaignsError||replyLeadsError)return campaignQueryFailure(replyCampaignsError?"recent_reply_campaigns":"recent_reply_leads",replyCampaignsError||replyLeadsError);
+ const replyCampaignMap=new Map((replyCampaigns||[]).map((campaign:any)=>[String(campaign.id),campaign]));
+ const replyLeadMap=new Map((replyLeads||[]).map((lead:any)=>[String(lead.id),lead]));
+ const recentReplies=(replyEvents||[]).filter((event:any)=>{
+  const campaign=replyCampaignMap.get(String(event.campaign_id||""));
+  return campaign&&(profile.role!=="member"||campaign.created_by===profile.id);
+ }).map((event:any)=>{
+  const campaign=replyCampaignMap.get(String(event.campaign_id||""));
+  const lead=replyLeadMap.get(String(event.lead_id||""));
+  return {id:event.id,campaignId:event.campaign_id,campaignName:campaign?.name||"Unknown campaign",country:campaign?.country||"",campaignGroup:campaign?.campaign_group||"",leadEmail:lead?.email||String(event.details?.from||""),company:lead?.company||"",subject:String(event.details?.subject||""),receivedAt:event.created_at};
+ });
+ return NextResponse.json({campaigns:pageRows,totals,batches:batches||[],accounts:accounts||[],recentReplies,pagination:{page:safePage,pageSize,totalCampaigns,pageCount},filters:{countries:[...new Set((campaigns||[]).map((c:any)=>c.country).filter(Boolean))],groups:[...new Set((campaigns||[]).map((c:any)=>c.campaign_group).filter(Boolean))]}});
 }
 
 export async function POST(request:Request){
