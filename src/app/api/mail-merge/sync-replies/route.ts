@@ -146,6 +146,22 @@ export async function POST(request: Request) {
           } while (pageToken);
           pendingCursors.gmail_history_id = baseline;
         }
+        // Rolling backfill: Gmail history cursors can already have advanced past a
+        // reply that was previously fetched but could not be matched to its follow-up.
+        // Re-scan recent inbox/spam messages so those replies are retried after a fix.
+        let backfillPageToken = "";
+        do {
+          const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+          url.searchParams.set("includeSpamTrash", "true");
+          url.searchParams.set("maxResults", "500");
+          url.searchParams.set("q", "{in:inbox in:spam} newer_than:90d");
+          if (backfillPageToken) url.searchParams.set("pageToken", backfillPageToken);
+          const response = await fetch(url, { headers: { Authorization: "Bearer " + access } });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error?.message || "Gmail recent inbox backfill failed.");
+          for (const item of data.messages || []) if (item.id) ids.add(String(item.id));
+          backfillPageToken = String(data.nextPageToken || "");
+        } while (backfillPageToken);
         const allIds = [...ids];
         for (let offset = 0; offset < allIds.length; offset += 10) {
           const batch = await Promise.all(allIds.slice(offset, offset + 10).map(fetchGmailMessage));
@@ -243,6 +259,21 @@ export async function POST(request: Request) {
         const threadId = String(row.provider_thread_id || "");
         if (threadId && !threadMap.has(threadId)) threadMap.set(threadId, row);
       }
+      // Gmail's internal message ID is not the RFC Message-ID found in
+      // In-Reply-To/References. Resolve it lazily only for replies that need it.
+      const sentRfcIds = new Map<string, string>();
+      const getSentRfcId = async (sentRow: any): Promise<string> => {
+        const key = String(sentRow.id);
+        if (sentRfcIds.has(key)) return sentRfcIds.get(key) || "";
+        const providerId = String(sentRow.provider_message_id || "");
+        if (!providerId || account.provider !== "google") { sentRfcIds.set(key, ""); return ""; }
+        const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(providerId) + "?format=metadata&metadataHeaders=Message-ID", { headers: { Authorization: "Bearer " + access } });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || "Could not resolve sent Gmail Message-ID.");
+        const rfcId = header(data, "Message-ID").trim().replace(/^<|>$/g, "").toLowerCase();
+        sentRfcIds.set(key, rfcId);
+        return rfcId;
+      };
       for (const message of messages) {
         const from = normalized(message.from);
         const subject = String(message.subject || "");
@@ -290,23 +321,31 @@ export async function POST(request: Request) {
         // Prefer Gmail thread matching, then fall back to sender + normalized subject.
         // This catches auto-replies that Gmail stores in a separate thread.
         const threadMatch = account.provider === "google" ? threadMap.get(message.threadId) : null;
-        row = threadMatch?.lead_id === leadId && !["Bounced", "Suppressed"].includes(String(threadMatch.status))
-          ? threadMatch
-          : (() => { const match = sentByLeadSubject.get(leadId + "::" + subjectKey(subject)); return match && !["Bounced", "Suppressed"].includes(String(match.status)) ? match : undefined; })();
+        const replyHeaders = (message.headers || []).filter((item: any) => ["in-reply-to", "references"].includes(String(item.name || "").toLowerCase())).map((item: any) => String(item.value || "").toLowerCase()).join(" ");
+        const referencedIds = new Set((replyHeaders.match(/<[^>]+>/g) || []).map((value: string) => value.replace(/^<|>$/g, "").toLowerCase()));
+        let referenceMatch: any = null;
+        if (referencedIds.size && account.provider === "google") {
+          for (const candidate of sentByLead.get(leadId) || []) {
+            if (["Bounced", "Suppressed"].includes(String(candidate.status))) continue;
+            const rfcId = await getSentRfcId(candidate);
+            if (rfcId && referencedIds.has(rfcId)) { referenceMatch = candidate; break; }
+          }
+        }
+        row = referenceMatch || (threadMatch?.lead_id === leadId && !["Bounced", "Suppressed"].includes(String(threadMatch.status)) ? threadMatch : undefined)
+          || (() => { const match = sentByLeadSubject.get(leadId + "::" + subjectKey(subject)); return match && !["Bounced", "Suppressed"].includes(String(match.status)) ? match : undefined; })();
         if (!row || ["Bounced", "Suppressed"].includes(String(row.status))) continue;
+        const { data: existingReplyEvent, error: existingReplyEventError } = await admin.from("mail_merge_events")
+          .select("id").eq("campaign_recipient_id", row.id).eq("event_type", "reply")
+          .contains("details", { message_id: message.id }).limit(1);
+        if (existingReplyEventError) throw new Error("Could not check existing reply event: " + existingReplyEventError.message);
+        if (existingReplyEvent?.length) continue;
         const now = new Date().toISOString();
         const { error: replyStatusError } = await admin.from("mail_merge_campaign_recipients").update({ status: "Replied", updated_at: now }).eq("id", row.id);
         if (replyStatusError) throw new Error("Could not mark recipient as replied: " + replyStatusError.message);
         const { error: leadReplyError } = await admin.from("master_leads").update({ current_status: "Needs Review", last_replied_at: now, updated_at: now }).eq("id", row.lead_id);
         if (leadReplyError) throw new Error("Could not move replied lead to Needs Review: " + leadReplyError.message);
-        const { data: existingReplyEvent, error: existingReplyEventError } = await admin.from("mail_merge_events")
-          .select("id").eq("campaign_recipient_id", row.id).eq("event_type", "reply")
-          .contains("details", { message_id: message.id }).limit(1);
-        if (existingReplyEventError) throw new Error("Could not check existing reply event: " + existingReplyEventError.message);
-        if (!existingReplyEvent?.length) {
-          const { error: replyEventError } = await admin.from("mail_merge_events").insert({ campaign_recipient_id: row.id, campaign_id: row.campaign_id, lead_id: row.lead_id, sender_account_id: account.id, event_type: "reply", details: { source: account.provider + "_inbox_sync", from: message.from, subject, message_id: message.id } });
-          if (replyEventError) throw new Error("Could not record reply event: " + replyEventError.message);
-        }
+        const { error: replyEventError } = await admin.from("mail_merge_events").insert({ campaign_recipient_id: row.id, campaign_id: row.campaign_id, lead_id: row.lead_id, sender_account_id: account.id, event_type: "reply", details: { source: account.provider + "_inbox_sync", from: message.from, subject, message_id: message.id } });
+        if (replyEventError) throw new Error("Could not record reply event: " + replyEventError.message);
         replies++;
       }
       // Advance provider cursors only after all fetched messages have been
