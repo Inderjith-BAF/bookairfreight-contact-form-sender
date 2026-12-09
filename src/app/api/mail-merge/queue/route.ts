@@ -26,11 +26,19 @@ export async function POST(request:Request){
   return NextResponse.json({error:"This campaign is already "+String(campaign.status).toLowerCase()+". Create a new campaign or use an eligible paused campaign retry."},{status:409});
  }
 
- const statusQuery=isRetry
-  ? admin.from("mail_merge_campaign_recipients").select("*,master_leads(*)").eq("campaign_id",campaignId).in("status",["Ready","Queued"])
-  : admin.from("mail_merge_campaign_recipients").select("*,master_leads(*)").eq("campaign_id",campaignId).eq("status","Ready");
- const {data:rows,error}=await statusQuery;
- if(error)return NextResponse.json({error:error.message},{status:500});
+ const rows:any[]=[];
+ for(let offset=0;;offset+=1000){
+  let statusQuery=admin.from("mail_merge_campaign_recipients")
+   .select("id,campaign_id,lead_id,sender_account_id,batch_id,status,error_message,master_leads(id,current_status,suppression_reason,last_contacted_at)")
+   .eq("campaign_id",campaignId);
+  statusQuery=isRetry
+   ?statusQuery.in("status",["Ready","Queued"])
+   :statusQuery.eq("status","Ready");
+  const {data:page,error}=await statusQuery.order("id",{ascending:true}).range(offset,offset+999);
+  if(error)return NextResponse.json({error:error.message},{status:500});
+  rows.push(...(page||[]));
+  if(!page||page.length<1000)break;
+ }
 
  const reasons={disconnected:0,daily_hourly_cap:0,unassigned:0,eligible_blocked:0,campaign_ineligible:0,lead_record_missing:0};
  const trulyBlocked=(rows||[]).filter((r:any)=>{
