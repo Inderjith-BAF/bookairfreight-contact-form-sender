@@ -172,13 +172,15 @@ export async function POST(request:Request){
  const hasActiveDispatch=Number(stillQueued||0)>0||Number(stillSending||0)>0;
  const finalStatus=hasActiveDispatch?"Queued":remainingDispatchable>0||Number(stillFailed||0)>0?"Paused":"Completed";
  const campaignUpdatedAt=new Date().toISOString();
- await admin.from("mail_merge_campaigns").update({
+ const {error:campaignStatusError}=await admin.from("mail_merge_campaigns").update({
   status:finalStatus,
   started_at:campaign.started_at||campaignUpdatedAt,
   completed_at:finalStatus==="Completed"?campaignUpdatedAt:null,
   updated_at:campaignUpdatedAt
  }).eq("id",campaignId);
- await admin.from("mail_merge_audit_log").insert({actor_id:profile.id,action:isRetry?"campaign_retry_queued":"campaign_queued",entity_type:"campaign",entity_id:campaignId,after_value:{queued,skipped,reasons,pacing:"account-level 1/2/3/4/5 minutes",member_order:"independent accounts",parallelism:"all eligible accounts concurrently"}});
+ if(campaignStatusError)return NextResponse.json({error:"Recipients were prepared, but the campaign status could not be updated: "+campaignStatusError.message,queued},{status:500});
+ const {error:auditError}=await admin.from("mail_merge_audit_log").insert({actor_id:profile.id,action:isRetry?"campaign_retry_queued":"campaign_queued",entity_type:"campaign",entity_id:campaignId,after_value:{queued,skipped,reasons,pacing:"account-level 1/2/3/4/5 minutes",member_order:"independent accounts",parallelism:"all eligible accounts concurrently"}});
+ if(auditError)console.error("[mail-merge/queue] audit event could not be recorded:",campaignId,auditError.message);
 
  return NextResponse.json({
   queued,skipped,reasons,status:finalStatus,
