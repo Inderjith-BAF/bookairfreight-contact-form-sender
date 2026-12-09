@@ -85,6 +85,7 @@ export function OutboundOS(){
  const load=useCallback(async(token:string,signal?:AbortSignal)=>{
    const res=await fetch("/api/outbound/data?includeActivities=false",{headers:{Authorization:"Bearer "+token},signal});
    const data=await res.json(); if(!res.ok)throw new Error(data.error||"Unable to load outbound data");
+   if(signal?.aborted)return;
    setProfile(data.profile);setSequences(data.sequences||[]);setTeam(data.team||[]);
    const allowed=allowedSequences(data.sequences||[]); setSelectedSequence(current=>current||allowed[0]?.id||"");
  },[]);
@@ -92,6 +93,7 @@ export function OutboundOS(){
    const params=new URLSearchParams({from:dateFrom,to:dateTo,includeActivities:"true"});
    const res=await fetch("/api/outbound/data?"+params.toString(),{headers:{Authorization:"Bearer "+token},signal});
    const data=await res.json();if(!res.ok)throw new Error(data.error||"Unable to load activity records");
+   if(signal?.aborted)return;
    setActivities(data.activities||[]);setActivitiesLoadedFor(`${dateFrom}:${dateTo}`);
  },[dateFrom,dateTo]);
  useEffect(()=>{if(!session)return;const controller=new AbortController();load(session.access_token,controller.signal).catch(e=>{if(e instanceof Error&&e.name==="AbortError")return;setAuthError(e instanceof Error?e.message:"Unable to load.")});return()=>controller.abort()},[session,load]);
