@@ -178,8 +178,10 @@ export async function POST(request:Request){
   queued,skipped,reasons,status:finalStatus,
   message:queued
    ?(isRetry?"Retry queued "+queued+" remaining recipients from where the campaign stopped. Previously queued recipients were resumed without touching already-sent recipients.":"Queued "+queued+" recipients. All eligible sending accounts can run concurrently; each account independently selects a 1, 2, 3, 4, or 5 minute gap.")
-   :remainingDispatchable>0
-    ?"No recipients could be queued right now. Check mailbox connections and account limits."
-    :"No remaining recipients are eligible for this campaign stage. Ineligible recipients were skipped; already-sent recipients were not touched."
+   :hasActiveDispatch
+    ?"This campaign already has recipients queued or currently sending. The account dispatcher will continue delivery."
+    :remainingDispatchable>0
+     ?"No recipients could be queued right now. Check mailbox connections and account limits."
+     :"No remaining recipients are eligible for this campaign stage. Ineligible recipients were skipped; already-sent recipients were not touched."
  });
 }
