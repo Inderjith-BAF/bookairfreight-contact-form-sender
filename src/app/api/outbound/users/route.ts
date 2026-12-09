@@ -43,7 +43,9 @@ export async function PATCH(request:Request){
   // tokens, provider IDs, health state and the IDs referenced by campaign history.
   // Only synchronize assignments when the caller explicitly supplied the field.
   if (typeof body?.accounts === "string") {
-    const accounts = [...new Set(body.accounts.split(/[\n,]/).map((v: string) => v.trim().toLowerCase()).filter(Boolean))];
+    const accounts: string[] = Array.from(new Set<string>(
+      body.accounts.split(/[\n,]/).map((value: string) => value.trim().toLowerCase()).filter((value: string) => value.length > 0)
+    ));
     const { data: currentAccounts, error: currentAccountsError } = await auth.admin
       .from("outbound_email_accounts")
       .select("id,email")
