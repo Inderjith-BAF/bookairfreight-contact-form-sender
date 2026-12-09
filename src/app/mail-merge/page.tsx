@@ -83,7 +83,7 @@ export default function MailMergePage(){
  const [notifications,setNotifications]=useState<Array<{id:string;title:string;message:string;created_at:string;account_id?:string|null}>>([]);
 
  const api=useCallback(async(path:string,options?:RequestInit)=>{
-  const r=await fetch(path,{...options,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(options?.headers||{})}});
+  const r=await fetch(path,{...options,cache:options?.cache??"no-store",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(options?.headers||{})}});
   const d=await r.json().catch(()=>({}));
   if(!r.ok){const error=new Error(d.error||"Request failed") as Error & {next_send_at?:string|null};error.next_send_at=d.next_send_at||null;throw error;}
   return d;
