@@ -22,13 +22,19 @@ function campaignStageEligible(campaignGroup:string, lead:any){
 }
 
 async function finishCampaign(admin:any,campaignId:string){
- const [{count:queued},{count:active},{count:ready},{count:failed},{data:campaign}] = await Promise.all([
+ const [queuedResult,activeResult,readyResult,failedResult,campaignResult] = await Promise.all([
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Queued"),
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Sending"),
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Ready"),
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Failed"),
   admin.from("mail_merge_campaigns").select("status").eq("id",campaignId).maybeSingle()
  ]);
+ const queryError=queuedResult.error||activeResult.error||readyResult.error||failedResult.error||campaignResult.error;
+ if(queryError){
+  console.error("[mail-merge/worker] campaign finalization check failed:",campaignId,queryError.message);
+  return;
+ }
+ const queued=queuedResult.count,active=activeResult.count,ready=readyResult.count,failed=failedResult.count,campaign=campaignResult.data;
  if(queued||active||!campaign||campaign.status!=="Queued")return;
  const nextStatus=(ready||failed)?"Paused":"Completed";
  const updatedAt=new Date().toISOString();
