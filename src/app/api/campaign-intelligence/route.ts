@@ -134,8 +134,9 @@ export async function GET(request:Request){
  const pauseReason=(campaign:any,rs:any[])=>{
   if(campaign.status!=="Paused")return null;
   const ready=rs.filter((r:any)=>r.status==="Ready"),queued=rs.filter((r:any)=>r.status==="Queued"),sending=rs.filter((r:any)=>r.status==="Sending"),failed=rs.filter((r:any)=>r.status==="Failed"),suppressed=rs.filter((r:any)=>r.status==="Suppressed"),bounced=rs.filter((r:any)=>r.status==="Bounced");
-  const stageReady=ready,stageQueued=queued;
-  const stageIneligible=0;
+  const stageReady=ready.filter((r:any)=>stageEligible(campaign,r));
+  const stageQueued=queued.filter((r:any)=>stageEligible(campaign,r));
+  const stageIneligible=[...ready,...queued].filter((r:any)=>!stageEligible(campaign,r)).length;
   if(stageReady.length||stageQueued.length){
    const dispatchable=[...stageReady,...stageQueued];
    const readyAccounts=[...new Set(dispatchable.map((r:any)=>String(r.sender_account_id||"")).filter(Boolean))];
