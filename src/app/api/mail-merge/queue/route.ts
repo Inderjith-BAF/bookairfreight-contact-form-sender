@@ -22,6 +22,9 @@ export async function POST(request:Request){
  const {data:campaign,error:ce}=await admin.from("mail_merge_campaigns").select("*").eq("id",campaignId).maybeSingle();
  if(ce||!campaign)return NextResponse.json({error:ce?.message||"Campaign not found."},{status:404});
  if(campaign.created_by!==profile.id)return NextResponse.json({error:"This saved campaign belongs to another user."},{status:403});
+ if(["Completed","Cancelled"].includes(String(campaign.status||""))){
+  return NextResponse.json({error:"This campaign is already "+String(campaign.status).toLowerCase()+". Create a new campaign or use an eligible paused campaign retry."},{status:409});
+ }
 
  const statusQuery=isRetry
   ? admin.from("mail_merge_campaign_recipients").select("*,master_leads(*)").eq("campaign_id",campaignId).in("status",["Ready","Queued"])
