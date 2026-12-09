@@ -95,11 +95,16 @@ export default function MailMergePage(){
  },[api,token]);
  const load=useCallback(async(signal?:AbortSignal)=>{
   if(!token)return;
-  const d=await api("/api/mail-merge",{signal});
-  if(signal?.aborted)return;
-  setCampaigns(d.campaigns||[]);
-  setAccounts(d.accounts||[]);
-  setSelectedAccounts(prev=>prev);
+  try{
+   const d=await api("/api/mail-merge",{signal});
+   if(signal?.aborted)return;
+   setCampaigns(d.campaigns||[]);
+   setAccounts(d.accounts||[]);
+   setSelectedAccounts(prev=>prev);
+  }catch(error){
+   if(!signal?.aborted){setCampaigns([]);setAccounts([]);}
+   throw error;
+  }
  },[api,token]);
 
  const statusRemovalSummary=(items:Lead[])=>{
