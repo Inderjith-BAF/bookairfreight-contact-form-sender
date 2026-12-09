@@ -7,13 +7,15 @@ export function encryptSecret(value:string){const iv=crypto.randomBytes(12),ciph
 export function decryptSecret(value:string){const [iv,tag,data]=value.split(".").map(x=>Buffer.from(x,"base64url"));const decipher=crypto.createDecipheriv("aes-256-gcm",requireKey(),iv);decipher.setAuthTag(tag);return Buffer.concat([decipher.update(data),decipher.final()]).toString("utf8");}
 const stateSecret=()=>process.env.MAIL_MERGE_OAUTH_STATE_SECRET||process.env.MAIL_MERGE_TOKEN_ENCRYPTION_KEY||"";
 export function signOAuthState(payload:{provider:Provider;profileId:string;nonce:string}){
+ const secret=stateSecret();
+ if(secret.length<32)throw new Error("MAIL_MERGE_OAUTH_STATE_SECRET or a valid token encryption key is required.");
  const raw=Buffer.from(JSON.stringify({...payload,issuedAt:Date.now()})).toString("base64url");
- const sig=crypto.createHmac("sha256",stateSecret()).update(raw).digest("base64url");
+ const sig=crypto.createHmac("sha256",secret).update(raw).digest("base64url");
  return raw+"."+sig;
 }
 export function verifyOAuthState(state:string){
  const [raw,sig,...extra]=state.split(".");
- if(!raw||!sig||extra.length||!stateSecret())return null;
+ if(!raw||!sig||extra.length||stateSecret().length<32)return null;
  const expected=crypto.createHmac("sha256",stateSecret()).update(raw).digest("base64url");
  const suppliedBytes=Buffer.from(sig);
  const expectedBytes=Buffer.from(expected);
@@ -28,5 +30,10 @@ export function verifyOAuthState(state:string){
  }catch{return null;}
 }
 export function oauthRedirect(request:Request,provider:Provider){const env=provider==="google"?process.env.MAIL_MERGE_GOOGLE_REDIRECT_URI:process.env.MAIL_MERGE_MICROSOFT_REDIRECT_URI;return env||new URL("/api/mail-merge/oauth/callback",request.url).toString();}
-export function providerConfigured(provider:Provider){return provider==="google"?!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET):(!!(process.env.MICROSOFT_CLIENT_ID&&process.env.MICROSOFT_CLIENT_SECRET));}
+export function providerConfigured(provider:Provider){
+ const encryptionKey=process.env.MAIL_MERGE_TOKEN_ENCRYPTION_KEY||"";
+ const securityReady=/^[0-9a-f]{64}$/i.test(encryptionKey)&&stateSecret().length>=32;
+ if(!securityReady)return false;
+ return provider==="google"?!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET):!!(process.env.MICROSOFT_CLIENT_ID&&process.env.MICROSOFT_CLIENT_SECRET);
+}
 export function providerLabel(p:string){return p==="google"?"Google Workspace":p==="microsoft"?"Microsoft 365":p;}
