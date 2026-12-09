@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOutboundUser } from "@/lib/outbound-auth";
 export const runtime="nodejs"; export const dynamic="force-dynamic";
-const SENT_STATUSES=new Set(["Sent","Replied","Auto Response","Bounced"]);
 function campaignQueryFailure(scope:string,error:any){
  console.error("[campaign-intelligence] Database query failed:",scope,{
   message:error?.message||"Unknown database error",
