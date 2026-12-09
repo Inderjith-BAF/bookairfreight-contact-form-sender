@@ -45,16 +45,18 @@ export default function CampaignIntelligence() {
   const [retryingCampaignId, setRetryingCampaignId] = useState("");
 
   const load = useCallback(
-    async (t = token, requestedPage = 1) => {
+    async (t = token, requestedPage = 1, signal?: AbortSignal) => {
       if (!t) return;
       setBusy(true);
       try {
         const params = new URLSearchParams({ country, group, page: String(requestedPage) });
         const response = await fetch("/api/campaign-intelligence?" + params, {
           headers: { Authorization: "Bearer " + t },
+          signal,
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
+        if (signal?.aborted) return;
         setRows(data.campaigns || []);
         setRecentReplies(data.recentReplies || []);
         setCampaignPage(data.pagination?.page || requestedPage);
@@ -70,22 +72,26 @@ export default function CampaignIntelligence() {
             : "Unable to load intelligence",
         );
       } finally {
-        setBusy(false);
+        if (!signal?.aborted) setBusy(false);
       }
     },
     [country, group, token],
   );
 
   useEffect(() => {
-    getSupabaseBrowser()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (data.session) {
-          setToken(data.session.access_token);
-          load(data.session.access_token);
-        }
-      });
-  }, [load]);
+    let active = true;
+    getSupabaseBrowser().auth.getSession().then(({ data }) => {
+      if (active) setToken(data.session?.access_token || "");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    load(token, 1, controller.signal);
+    return () => controller.abort();
+  }, [token, country, group, load]);
 
   const cards = [
     ["Recipients", totals.recipients || 0, Send],
