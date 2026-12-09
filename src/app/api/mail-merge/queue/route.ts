@@ -138,8 +138,8 @@ export async function POST(request:Request){
    ]);
    const capError=dailyResult.error||hourlyResult.error;
    if(capError)return NextResponse.json({error:"Could not verify sender mailbox capacity: "+capError.message},{status:500});
-   remainingDaily.set(sender,Math.max(0,Number(account.daily_send_limit||100)-Number(dailyResult.count||0)));
-   remainingHourly.set(sender,Math.max(0,Number(account.hourly_send_limit||20)-Number(hourlyResult.count||0)));
+   remainingDaily.set(sender,Math.max(0,Number(account.daily_send_limit??100)-Number(dailyResult.count||0)));
+   remainingHourly.set(sender,Math.max(0,Number(account.hourly_send_limit??20)-Number(hourlyResult.count||0)));
   }
   const allowed=Math.max(0,Math.min(10,items.length,remainingDaily.get(sender)||0,remainingHourly.get(sender)||0));
   const take=items.slice(0,allowed);
