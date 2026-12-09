@@ -114,7 +114,7 @@ as $$
       bool_or(
         a.id is not null
         and a.active
-        and a.health_status <> 'Paused'
+        and a.health_status not in ('Paused','Restricted')
         and a.connection_status = 'Connected'
         and a.refresh_token_encrypted is not null
         and (
@@ -133,7 +133,7 @@ as $$
       bool_or(
         a.id is null
         or not a.active
-        or a.health_status = 'Paused'
+        or a.health_status in ('Paused','Restricted')
         or a.connection_status is distinct from 'Connected'
         or a.refresh_token_encrypted is null
       ) as has_disconnected
