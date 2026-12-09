@@ -185,7 +185,7 @@ export async function GET(request:Request){
    .from("mail_merge_campaign_recipients")
    .select("id,sender_account_id")
    .eq("status","Queued")
-   .lte("send_not_before",new Date().toISOString())
+   .or("send_not_before.is.null,send_not_before.lte."+new Date().toISOString())
    .not("sender_account_id","is",null)
    .order("sender_account_id",{ascending:true})
    .order("id",{ascending:true})
