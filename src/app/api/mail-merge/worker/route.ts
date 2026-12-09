@@ -179,23 +179,24 @@ export async function GET(request:Request){
  // and all discovered accounts are dispatched concurrently below.
  const accountIdsSet=new Set<string>();
  const pageSize=1000;
- let offset=0;
+ let lastId="";
  while(true){
-  const {data:queued,error}=await admin
+  let queueQuery=admin
    .from("mail_merge_campaign_recipients")
    .select("id,sender_account_id")
    .eq("status","Queued")
    .or("send_not_before.is.null,send_not_before.lte."+new Date().toISOString())
    .not("sender_account_id","is",null)
-   .order("sender_account_id",{ascending:true})
    .order("id",{ascending:true})
-   .range(offset,offset+pageSize-1);
+   .range(0,pageSize-1);
+  if(lastId)queueQuery=queueQuery.gt("id",lastId);
+  const {data:queued,error}=await queueQuery;
   if(error)return NextResponse.json({error:error.message},{status:500});
   for(const row of queued||[]){
    if(row.sender_account_id)accountIdsSet.add(String(row.sender_account_id));
   }
   if(!queued||queued.length<pageSize)break;
-  offset+=pageSize;
+  lastId=String(queued[queued.length-1].id);
  }
  const accountIds=[...accountIdsSet];
  if(!accountIds.length)return NextResponse.json({sent:0,failed:0,disconnected:0,accounts_checked:0,stale_claims_recovered:staleRows?.length??0,message:"No queued account is due."});
