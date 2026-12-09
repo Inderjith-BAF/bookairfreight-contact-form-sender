@@ -113,7 +113,7 @@ export async function GET(request:Request){
  const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
- let replyEventQuery=admin.from("mail_merge_events")
+ let replyEventQuery:any=admin.from("mail_merge_events")
   .select(profile.role==="member"
    ?"id,campaign_id,lead_id,sender_account_id,created_at,details,mail_merge_campaigns!inner(created_by)"
    :"id,campaign_id,lead_id,sender_account_id,created_at,details")
