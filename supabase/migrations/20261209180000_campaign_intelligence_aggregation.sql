@@ -115,6 +115,7 @@ as $$
         a.id is not null
         and a.health_status <> 'Paused'
         and a.connection_status = 'Connected'
+        and a.refresh_token_encrypted is not null
         and (
           select count(*)
           from public.mail_merge_campaign_recipients sent_today
