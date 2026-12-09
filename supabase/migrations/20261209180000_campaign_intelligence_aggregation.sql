@@ -1,3 +1,10 @@
+-- Cover mailbox-specific campaign filtering and the recent-send capacity checks.
+create index if not exists mmcr_sender_campaign_idx
+  on public.mail_merge_campaign_recipients(sender_account_id, campaign_id);
+create index if not exists mmcr_sender_sent_at_idx
+  on public.mail_merge_campaign_recipients(sender_account_id, sent_at)
+  where sent_at is not null;
+
 -- Move Campaign Intelligence aggregation into Postgres so the API does not
 -- download every historical campaign recipient and lead just to render one page.
 create or replace function public.get_campaign_intelligence_metrics(
