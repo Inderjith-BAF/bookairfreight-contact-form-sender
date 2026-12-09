@@ -6,7 +6,7 @@ const {data:accounts,error:aErr}=await (profile.role==="member"
  ? admin.from("outbound_email_accounts").select("id,email,provider,active,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").eq("employee_id",profile.id).order("email")
  : admin.from("outbound_email_accounts").select("id,email,provider,active,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").order("email"));
 if(aErr)return NextResponse.json({error:aErr.message},{status:500});
-const now=Date.now(),day=now-86400000,week=now-7*86400000,weekIso=new Date(week).toISOString();
+const now=Date.now(),day=now-86400000,week=now-7*86400000,weekIso=new Date(week).toISOString(),snapshotIso=new Date(now).toISOString();
 let rows:any[];
 try{
  rows=await Promise.all((accounts||[]).map(async(a:any)=>{
@@ -16,7 +16,7 @@ try{
   for(let offset=0;;offset+=pageSize){
    const {data:page,error}=await admin.from("mail_merge_events")
     .select("id,campaign_recipient_id,sender_account_id,event_type,created_at,details")
-    .eq("sender_account_id",a.id).gte("created_at",weekIso)
+    .eq("sender_account_id",a.id).gte("created_at",weekIso).lte("created_at",snapshotIso)
     .order("created_at",{ascending:false}).range(offset,offset+pageSize-1);
    if(error)throw new Error(error.message);
    ev.push(...(page||[]));
