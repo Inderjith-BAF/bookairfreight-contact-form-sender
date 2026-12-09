@@ -146,22 +146,28 @@ export async function POST(request: Request) {
           } while (pageToken);
           pendingCursors.gmail_history_id = baseline;
         }
-        // Rolling backfill: Gmail history cursors can already have advanced past a
-        // reply that was previously fetched but could not be matched to its follow-up.
-        // Re-scan recent inbox/spam messages so those replies are retried after a fix.
-        let backfillPageToken = "";
-        do {
-          const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
-          url.searchParams.set("includeSpamTrash", "true");
-          url.searchParams.set("maxResults", "500");
-          url.searchParams.set("q", "{in:inbox in:spam category:promotions} newer_than:90d");
-          if (backfillPageToken) url.searchParams.set("pageToken", backfillPageToken);
-          const response = await fetch(url, { headers: { Authorization: "Bearer " + access } });
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error?.message || "Gmail recent inbox backfill failed.");
-          for (const item of data.messages || []) if (item.id) ids.add(String(item.id));
-          backfillPageToken = String(data.nextPageToken || "");
-        } while (backfillPageToken);
+        // A full 90-day recovery scan is expensive. Run it once after this
+        // feature is introduced, then every 12 hours; Gmail History handles new
+        // arrivals between backfills. Persist the marker only after all messages
+        // and database writes succeed, alongside the provider cursor.
+        const lastBackfillAt = Date.parse(String(account.gmail_backfill_at || ""));
+        const backfillDue = !Number.isFinite(lastBackfillAt) || Date.now() - lastBackfillAt >= 12 * 60 * 60 * 1000;
+        if (backfillDue) {
+          let backfillPageToken = "";
+          do {
+            const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+            url.searchParams.set("includeSpamTrash", "true");
+            url.searchParams.set("maxResults", "500");
+            url.searchParams.set("q", "{in:inbox in:spam category:promotions} newer_than:90d");
+            if (backfillPageToken) url.searchParams.set("pageToken", backfillPageToken);
+            const response = await fetch(url, { headers: { Authorization: "Bearer " + access } });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error?.message || "Gmail recent inbox backfill failed.");
+            for (const item of data.messages || []) if (item.id) ids.add(String(item.id));
+            backfillPageToken = String(data.nextPageToken || "");
+          } while (backfillPageToken);
+          pendingCursors.gmail_backfill_at = new Date().toISOString();
+        }
         const allIds = [...ids];
         for (let offset = 0; offset < allIds.length; offset += 10) {
           const batch = await Promise.all(allIds.slice(offset, offset + 10).map(fetchGmailMessage));
