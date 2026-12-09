@@ -28,15 +28,26 @@ export async function GET(request: Request) {
     }
     return all;
   })() : Promise.resolve([]);
-  const [activities, sequencesResult, teamResult, accountsResult] = await Promise.all([
-    activitiesPromise,
-    admin.from("outbound_sequences").select("*").eq("active", true).order("created_at"),
-    profile.role === "member" && scope !== "team" ? Promise.resolve({ data: [profile], error: null }) : admin.from("outbound_profiles").select("*").eq("active", true).order("full_name"),
-    profile.role === "member" && scope !== "team" ? admin.from("outbound_email_accounts").select("email,employee_id").eq("employee_id",profile.id) : admin.from("outbound_email_accounts").select("email,employee_id").eq("active",true)
-  ]).catch(error => { throw error; });
-  const sequences = sequencesResult.data;
-  const team = teamResult.data;
-  const accounts = accountsResult.data;
+  let activities:any[];
+  try {
+    activities=await activitiesPromise;
+  } catch(error) {
+    console.error("[outbound/data] activity query failed:",error);
+    return NextResponse.json({error:"Unable to load outbound activity data."},{status:500});
+  }
+  const [sequencesResult,teamResult,accountsResult]=await Promise.all([
+    admin.from("outbound_sequences").select("*").eq("active",true).order("created_at"),
+    profile.role==="member"&&scope!=="team"?Promise.resolve({data:[profile],error:null}):admin.from("outbound_profiles").select("*").eq("active",true).order("full_name"),
+    profile.role==="member"&&scope!=="team"?admin.from("outbound_email_accounts").select("email,employee_id").eq("employee_id",profile.id):admin.from("outbound_email_accounts").select("email,employee_id").eq("active",true)
+  ]);
+  const lookupError=sequencesResult.error||teamResult.error||accountsResult.error;
+  if(lookupError){
+    console.error("[outbound/data] supporting lookup failed:",lookupError);
+    return NextResponse.json({error:"Unable to load outbound workspace reference data."},{status:500});
+  }
+  const sequences=sequencesResult.data;
+  const team=teamResult.data;
+  const accounts=accountsResult.data;
   const accountsByEmployee = new Map<string, string[]>();
   for (const account of accounts ?? []) {
     const key = String((account as any).employee_id || "");
