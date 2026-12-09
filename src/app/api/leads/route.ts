@@ -47,7 +47,7 @@ export async function GET(request: Request) {
   const { data: team, error: teamError } = await admin.from("outbound_profiles").select("id,full_name,role,active").eq("active", true).order("full_name");
   const isFullLeadAccess = profile.role === "admin" || profile.role === "lead_generation_admin";
   const memberLeadOwner = isFullLeadAccess ? "" : profile.id;
-  if (teamError) console.error("Master Lead Sheet team metadata unavailable:", teamError.message);
+  if (teamError) return NextResponse.json({ error: "Could not load Master Lead Sheet team metadata: " + teamError.message }, { status: 500 });
   let query = admin.from("master_leads").select("*", { count: "exact" }).order("created_at", { ascending: false });
   if (!exportCsv && !leadOwner) query = query.range((page-1)*pageSize, page*pageSize-1);
   if (country) {
@@ -102,28 +102,39 @@ export async function GET(request: Request) {
   }
   const { data: batches, error: batchError } = await admin.from("lead_import_batches").select("*").order("started_at", { ascending: false }).limit(20);
   // Import-batch metadata is ancillary; do not block lead browsing if its table/query is unavailable.
-  if (batchError) console.error("Master Lead Sheet import-batch metadata unavailable:", batchError.message);
+  if (batchError) return NextResponse.json({ error: "Could not load import history: " + batchError.message }, { status: 500 });
   const profileIds = [...new Set((data || []).flatMap((lead: any) => [lead.lead_owner,lead.uploaded_by]).filter(Boolean))];
-  const { data: owners } = profileIds.length ? await admin.from("outbound_profiles").select("id,full_name").in("id", profileIds) : { data: [] as any[] };
+  const { data: owners, error: ownersError } = profileIds.length
+    ? await admin.from("outbound_profiles").select("id,full_name").in("id", profileIds)
+    : { data: [] as any[], error: null };
+  if (ownersError) return NextResponse.json({ error: "Could not resolve lead owners and uploaders: " + ownersError.message }, { status: 500 });
   const ownerNames = new Map((owners || []).map((owner: any) => [owner.id, owner.full_name]));
   // Resolve the latest outreach mailbox used for each visible lead.
   const visibleLeadIds = [...new Set((data || []).map((lead:any) => String(lead.id)))];
   const outreachByLead = new Map<string,string>();
   if (visibleLeadIds.length) {
-    const { data: outreachRows, error: outreachError } = await admin.from("mail_merge_campaign_recipients")
-      .select("lead_id,sender_account_id,created_at")
-      .in("lead_id", visibleLeadIds)
-      .in("status", ["Sent","Replied","Bounced"])
-      .order("created_at", { ascending: false });
-    if (outreachError) console.error("Master Lead Sheet outreach-account metadata unavailable:", outreachError.message);
-    const accountIds = [...new Set((outreachRows || []).map((row:any) => row.sender_account_id).filter(Boolean))];
-    const { data: outreachAccounts } = accountIds.length
-      ? await admin.from("outbound_email_accounts").select("id,email").in("id", accountIds)
-      : { data: [] as any[] };
-    const emailByAccount = new Map((outreachAccounts || []).map((account:any) => [String(account.id), String(account.email || "")]));
-    for (const row of outreachRows || []) {
-      const id = String(row.lead_id);
-      if (!outreachByLead.has(id)) outreachByLead.set(id, emailByAccount.get(String(row.sender_account_id)) || "");
+    const outreachRows:any[]=[];
+    for(let offset=0;;offset+=1000){
+      const {data:page,error:outreachError}=await admin.from("mail_merge_campaign_recipients")
+        .select("lead_id,sender_account_id,created_at")
+        .in("lead_id",visibleLeadIds)
+        .in("status",["Sent","Replied","Bounced"])
+        .order("created_at",{ascending:false})
+        .order("id",{ascending:true})
+        .range(offset,offset+999);
+      if(outreachError)return NextResponse.json({error:"Could not resolve latest outreach account: "+outreachError.message},{status:500});
+      outreachRows.push(...(page||[]));
+      if(!page||page.length<1000)break;
+    }
+    const accountIds=[...new Set(outreachRows.map((row:any)=>row.sender_account_id).filter(Boolean))];
+    const {data:outreachAccounts,error:outreachAccountsError}=accountIds.length
+      ?await admin.from("outbound_email_accounts").select("id,email").in("id",accountIds)
+      :{data:[] as any[],error:null};
+    if(outreachAccountsError)return NextResponse.json({error:"Could not resolve outreach mailbox names: "+outreachAccountsError.message},{status:500});
+    const emailByAccount=new Map((outreachAccounts||[]).map((account:any)=>[String(account.id),String(account.email||"")]));
+    for(const row of outreachRows){
+      const id=String(row.lead_id);
+      if(!outreachByLead.has(id))outreachByLead.set(id,emailByAccount.get(String(row.sender_account_id))||"");
     }
   }
 
