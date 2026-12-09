@@ -81,6 +81,15 @@ export async function GET(request:Request){
  // Lead status is only needed for unsubscribe counts on the visible page.
  // Do not fetch every historical lead just to render the campaign list.
  const leads:any[]=[];
+ const metricLeadIds=[...new Set(allRecipients.map((recipient:any)=>String(recipient.lead_id||"")).filter(Boolean))];
+ // Load lead status before calculating campaign totals so aggregate and page metrics agree.
+ for(let offset=0;offset<metricLeadIds.length;offset+=100){
+  const ids=metricLeadIds.slice(offset,offset+100);
+  const {data:leadPage,error:leadPageError}=await admin.from("master_leads")
+   .select("id,current_status,last_contacted_at,suppression_reason,response_classification").in("id",ids);
+  if(leadPageError)return campaignQueryFailure("campaign_metric_leads",leadPageError);
+  leads.push(...(leadPage||[]));
+ }
  const sentEvents:any[]=[];
  const bounceEvents:any[]=[];
 
@@ -166,13 +175,6 @@ export async function GET(request:Request){
  const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
- const visibleLeadIds=[...new Set(pageRows.flatMap((campaign:any)=>(recipientsByCampaign.get(String(campaign.id))||[]).map((recipient:any)=>String(recipient.lead_id||"")).filter(Boolean)))];
- const visibleLeadBatches=Array.from({length:Math.ceil(visibleLeadIds.length/20)},(_,index)=>visibleLeadIds.slice(index*20,index*20+20));
- const visibleLeadResults=await Promise.all(visibleLeadBatches.map((ids)=>admin.from("master_leads").select("id,current_status").in("id",ids)));
- for(const result of visibleLeadResults){
-  if(result.error)return campaignQueryFailure("visible_campaign_leads",result.error);
-  leads.push(...(result.data||[]));
- }
  const visibleUnsubscribedIds=new Set(leads.filter((lead:any)=>lead.current_status==="Unsubscribed").map((lead:any)=>String(lead.id)));
  for(const campaign of pageRows){
   const rs=recipientsByCampaign.get(String(campaign.id))||[];

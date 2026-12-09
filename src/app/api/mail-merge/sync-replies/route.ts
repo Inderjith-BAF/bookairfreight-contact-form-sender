@@ -91,7 +91,7 @@ export async function POST(request: Request) {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error?.message || "Could not read Gmail message " + id);
         const labels: string[] = Array.isArray(payload.labelIds) ? payload.labelIds : [];
-        if (!labels.includes("INBOX") && !labels.includes("SPAM")) return null;
+        if (!labels.includes("INBOX") && !labels.includes("SPAM") && !labels.includes("CATEGORY_PROMOTIONS")) return null;
         return { provider: "google", id: payload.id, threadId: payload.threadId, from: header(payload, "From"), subject: header(payload, "Subject"), headers: payload.payload?.headers || [], body: gmailText(payload.payload), snippet: String(payload.snippet || "") };
       };
       if (account.provider === "google") {
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
             const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
             url.searchParams.set("includeSpamTrash", "true");
             url.searchParams.set("maxResults", "500");
-            url.searchParams.set("q", "{in:inbox in:spam} newer_than:30d");
+            url.searchParams.set("q", "{in:inbox in:spam category:promotions} newer_than:30d");
             if (pageToken) url.searchParams.set("pageToken", pageToken);
             const response = await fetch(url, { headers: { Authorization: "Bearer " + access } });
             const data = await response.json();
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
           const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
           url.searchParams.set("includeSpamTrash", "true");
           url.searchParams.set("maxResults", "500");
-          url.searchParams.set("q", "{in:inbox in:spam} newer_than:90d");
+          url.searchParams.set("q", "{in:inbox in:spam category:promotions} newer_than:90d");
           if (backfillPageToken) url.searchParams.set("pageToken", backfillPageToken);
           const response = await fetch(url, { headers: { Authorization: "Bearer " + access } });
           const data = await response.json();
@@ -240,6 +240,23 @@ export async function POST(request: Request) {
         if (sentError) throw new Error(sentError.message);
         sent.push(...(sentRows || []));
       }
+      // Resolve thread recipients separately: a colleague may reply from an address
+      // that is not the original lead, while remaining in the same Gmail thread.
+      const candidateThreadIds = [...new Set(messages.map((message: any) => String(message.threadId || "")).filter(Boolean))];
+      const knownSentIds = new Set(sent.map((row: any) => String(row.id)));
+      for (let offset = 0; offset < candidateThreadIds.length; offset += 100) {
+        const { data: threadRows, error: threadRowsError } = await admin.from("mail_merge_campaign_recipients")
+          .select("id,campaign_id,lead_id,sender_account_id,provider_thread_id,provider_message_id,status,subject,created_at")
+          .eq("sender_account_id", account.id)
+          .in("provider_thread_id", candidateThreadIds.slice(offset, offset + 100))
+          .in("status", ["Sent", "Replied", "Auto Response", "Bounced"])
+          .order("created_at", { ascending: false });
+        if (threadRowsError) throw new Error("Could not resolve mailbox reply threads: " + threadRowsError.message);
+        for (const row of threadRows || []) if (!knownSentIds.has(String(row.id))) {
+          knownSentIds.add(String(row.id));
+          sent.push(row);
+        }
+      }
       const leadIdByEmail = new Map<string, string>((leads || []).map((lead: any) => [normalized(lead.email), String(lead.id)] as [string, string]));
       const leadsByEmail = new Map<string, any>((leads || []).map((lead: any) => [normalized(lead.email), lead] as [string, any]));
       const leadsById = new Map<string, any>((leads || []).map((lead: any) => [String(lead.id), lead] as [string, any]));
@@ -286,11 +303,11 @@ export async function POST(request: Request) {
         }
         let row: any;
         const senderEmail = from.match(/[A-Z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() || "";
+        const leadId = leadIdByEmail.get(senderEmail) || (threadMatch?.lead_id ? String(threadMatch.lead_id) : "");
         const leadId = leadIdByEmail.get(senderEmail);
         if (!leadId || senderEmail === normalized(account.email)) continue;
         // Automatic responses are tracked separately and never count as human replies.
         if (isAutoReply(subject, body, message.headers || [])) {
-          const threadMatch = account.provider === "google" ? threadMap.get(message.threadId) : null;
           const subjectMatch = sentByLeadSubject.get(leadId + "::" + subjectKey(subject));
           const autoRow = threadMatch?.lead_id === leadId && !["Bounced", "Suppressed"].includes(String(threadMatch.status))
             ? threadMatch
@@ -320,7 +337,6 @@ export async function POST(request: Request) {
         }
         // Prefer Gmail thread matching, then fall back to sender + normalized subject.
         // This catches auto-replies that Gmail stores in a separate thread.
-        const threadMatch = account.provider === "google" ? threadMap.get(message.threadId) : null;
         const replyHeaders = (message.headers || []).filter((item: any) => ["in-reply-to", "references"].includes(String(item.name || "").toLowerCase())).map((item: any) => String(item.value || "").toLowerCase()).join(" ");
         const referencedIds = new Set((replyHeaders.match(/<[^>]+>/g) || []).map((value: string) => value.replace(/^<|>$/g, "").toLowerCase()));
         let referenceMatch: any = null;

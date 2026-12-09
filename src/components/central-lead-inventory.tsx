@@ -18,6 +18,30 @@ async function readJsonResponse(response: Response): Promise<any> {
   }
 }
 
+async function copyTextToClipboard(value: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return;
+    }
+  } catch {
+    // Clipboard API may be unavailable or lose transient permission after data loading.
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  if (!copied) throw new Error("Clipboard access was blocked. Use Export selected to download the same rows.");
+}
+
 type TeamMember = { id: string; full_name: string; role: string; active: boolean };
 type Lead = { id: string; [key: string]: any };
 const COLUMNS = [
@@ -332,7 +356,7 @@ export function CentralLeadInventory() {
       if (!res.ok) throw new Error(data.error || "Could not retrieve filtered contact forms");
       const values = Array.isArray(data.contactForms) ? data.contactForms as string[] : [];
       if (!values.length) throw new Error("No contact form URLs found in the filtered inventory.");
-      await navigator.clipboard.writeText(values.join(String.fromCharCode(13,10)));
+      await copyTextToClipboard(values.join(String.fromCharCode(13,10)));
       setMessage("Copied " + values.length + " contact form URL(s) from the filtered inventory (up to " + quantity + " leads).");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not copy filtered contact forms");
@@ -349,7 +373,7 @@ export function CentralLeadInventory() {
         return /[\t\r\n"]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
       };
       const tsv = [COLUMNS.map(([,label]) => label).join("\t"), ...rows.map(row => COLUMNS.map(([key]) => quote(row[key])).join("\t"))].join("\r\n");
-      await navigator.clipboard.writeText(tsv);
+      await copyTextToClipboard(tsv);
       setMessage(`Copied ${rows.length} selected leads across all pages with the original column headers. Paste them into Mail Merge.`);
       setError("");
     } catch (e) {
