@@ -2,16 +2,34 @@ import { NextResponse } from "next/server";
 import { requireOutboundUser } from "@/lib/outbound-auth";
 export const runtime="nodejs"; export const dynamic="force-dynamic";
 export async function GET(request:Request){const auth=await requireOutboundUser(request);if("error" in auth)return auth.error;const {admin,profile}=auth;
-const [{data:accounts,error:aErr},{data:events,error:eErr}]=await Promise.all([
- profile.role==="member" ? admin.from("outbound_email_accounts").select("*").eq("employee_id",profile.id).order("email") : admin.from("outbound_email_accounts").select("*").order("email"),
- admin.from("mail_merge_events").select("sender_account_id,event_type,created_at,details").order("created_at",{ascending:false}).limit(5000)
-]);if(aErr||eErr)return NextResponse.json({error:aErr?.message||eErr?.message},{status:500});
-const now=Date.now(),day=now-86400000,week=now-7*86400000;
-const rows=(accounts||[]).map((a:any)=>{const ev=(events||[]).filter((e:any)=>e.sender_account_id===a.id);const recent=ev.filter((e:any)=>new Date(e.created_at).getTime()>=day);const weekly=ev.filter((e:any)=>new Date(e.created_at).getTime()>=week);
-const count=(arr:any[],types:string[])=>arr.filter(e=>types.includes(e.event_type)).length;
-const attempted=count(weekly,["sent","send_attempt","provider_accepted"]),accepted=count(weekly,["provider_accepted","sent"]),failures=count(weekly,["failed","error"]),hard=count(weekly,["bounce_hard"]),soft=count(weekly,["bounce_soft"]),opens=count(weekly,["open"]),replies=count(weekly,["reply"]),unsub=count(weekly,["unsubscribe"]);
-let health=a.health_status||"Healthy"; if(a.health_status==="Paused")health="Paused"; else if(failures>=5||hard>=3)health="Watch";
-const authOk=Boolean(a.provider_status??true);
-return {...a,metrics:{attempted,accepted,failures,hard_bounces:hard,soft_bounces:soft,opens,replies,unsubscribes:unsub,auth_ok:authOk,recent_events:recent.length,weekly_events:weekly.length},health_status:health};
-});
+const {data:accounts,error:aErr}=await (profile.role==="member"
+ ? admin.from("outbound_email_accounts").select("*").eq("employee_id",profile.id).order("email")
+ : admin.from("outbound_email_accounts").select("*").order("email"));
+if(aErr)return NextResponse.json({error:aErr.message},{status:500});
+const now=Date.now(),day=now-86400000,week=now-7*86400000,weekIso=new Date(week).toISOString();
+let rows:any[];
+try{
+ rows=await Promise.all((accounts||[]).map(async(a:any)=>{
+  const ev:any[]=[];const pageSize=1000;
+  // Scope by mailbox and the actual seven-day health window. The former global
+  // 5,000-event cap silently omitted recent activity for busy multi-account teams.
+  for(let offset=0;;offset+=pageSize){
+   const {data:page,error}=await admin.from("mail_merge_events")
+    .select("sender_account_id,event_type,created_at,details")
+    .eq("sender_account_id",a.id).gte("created_at",weekIso)
+    .order("created_at",{ascending:false}).range(offset,offset+pageSize-1);
+   if(error)throw new Error(error.message);
+   ev.push(...(page||[]));
+   if(!page||page.length<pageSize)break;
+  }
+  const recent=ev.filter((e:any)=>new Date(e.created_at).getTime()>=day);
+  const count=(arr:any[],types:string[])=>arr.filter(e=>types.includes(e.event_type)).length;
+  const attempted=count(ev,["sent","send_attempt","provider_accepted"]),accepted=count(ev,["provider_accepted","sent"]),failures=count(ev,["failed","error"]),hard=count(ev,["bounce_hard"]),soft=count(ev,["bounce_soft"]),opens=count(ev,["open"]),replies=count(ev,["reply"]),unsub=count(ev,["unsubscribe"]);
+  let health=a.health_status||"Healthy";if(a.health_status==="Paused")health="Paused";else if(failures>=5||hard>=3)health="Watch";
+  const authOk=Boolean(a.provider_status??true);
+  return {...a,metrics:{attempted,accepted,failures,hard_bounces:hard,soft_bounces:soft,opens,replies,unsubscribes:unsub,auth_ok:authOk,recent_events:recent.length,weekly_events:ev.length},health_status:health};
+ }));
+}catch(error){
+ return NextResponse.json({error:error instanceof Error?error.message:"Unable to calculate account health."},{status:500});
+}
 return NextResponse.json({accounts:rows,generated_at:new Date().toISOString()});}
