@@ -27,17 +27,20 @@ export async function POST(request:Request){
  }
 
  const rows:any[]=[];
- for(let offset=0;;offset+=1000){
+ let lastRecipientId="";
+ while(true){
   let statusQuery=admin.from("mail_merge_campaign_recipients")
    .select("id,campaign_id,lead_id,sender_account_id,batch_id,status,error_message,master_leads(id,current_status,suppression_reason,last_contacted_at)")
    .eq("campaign_id",campaignId);
   statusQuery=isRetry
    ?statusQuery.in("status",["Ready","Queued"])
    :statusQuery.eq("status","Ready");
-  const {data:page,error}=await statusQuery.order("id",{ascending:true}).range(offset,offset+999);
+  if(lastRecipientId)statusQuery=statusQuery.gt("id",lastRecipientId);
+  const {data:page,error}=await statusQuery.order("id",{ascending:true}).range(0,999);
   if(error)return NextResponse.json({error:error.message},{status:500});
   rows.push(...(page||[]));
   if(!page||page.length<1000)break;
+  lastRecipientId=String(page[page.length-1].id);
  }
 
  const reasons={disconnected:0,daily_hourly_cap:0,unassigned:0,eligible_blocked:0,campaign_ineligible:0,lead_record_missing:0};
