@@ -117,6 +117,10 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
   await finishCampaign(admin,campaignId);
   return {sent:0,failed:0,disconnected:0};
  }
+ let providerAccepted=false;
+ let acceptedAt="";
+ let acceptedMessageId="";
+ let acceptedThreadId="";
  try{
   const {data:previousRows}=await admin.from("mail_merge_campaign_recipients").select("id,subject,provider_message_id,provider_thread_id,sent_at").eq("lead_id",lead.id).eq("sender_account_id",row.sender_account_id).in("status",["Sent","Replied"]).not("provider_message_id","is",null).neq("id",row.id).order("sent_at",{ascending:false}).limit(1);
   const previous=previousRows?.[0];
@@ -125,21 +129,50 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
   const trackingBase=(process.env.MAIL_MERGE_TRACKING_BASE_URL||process.env.NEXT_PUBLIC_APP_URL||origin)+"/api/mail-merge/track";
   const trackingToken=signTrackingToken(String(row.id));
   const response=await sendThroughProvider(account,{to:lead.email,subject:String(row.subject||""),body:String(row.body||""),trackingBase,trackingToken,replyToMessageId:sameSubject&&previous?String(previous.provider_message_id):undefined,replyToThreadId:sameSubject&&previous?String(previous.provider_thread_id||""):undefined},admin);
-  const now=new Date().toISOString();
-  const providerId=String(response.messageId||""),providerThreadId=String(response.threadId||"");
-  await admin.from("mail_merge_campaign_recipients").update({status:"Sent",sent_at:now,provider_message_id:providerId,provider_thread_id:providerThreadId||null,updated_at:now,error_message:null}).eq("id",row.id);
+  providerAccepted=true;
+  acceptedAt=new Date().toISOString();
+  acceptedMessageId=String(response.messageId||"");
+  acceptedThreadId=String(response.threadId||"");
+  const now=acceptedAt;
+  const {error:recipientSaveError}=await admin.from("mail_merge_campaign_recipients").update({status:"Sent",sent_at:now,provider_message_id:acceptedMessageId,provider_thread_id:acceptedThreadId||null,updated_at:now,error_message:null}).eq("id",row.id);
+  if(recipientSaveError)throw new Error("Provider accepted the email, but the recipient status could not be saved: "+recipientSaveError.message);
   const campaignGroup=String(campaign.campaign_group||"");
   const nextLeadStatus=["Fresh Outreach","Follow-up 1","Follow-up 2","Follow-up 3"].includes(campaignGroup)
     ? campaignGroup
     : (String(lead.current_status||"New")==="New" ? "Fresh Outreach" : String(lead.current_status||"Fresh Outreach"));
-  await admin.from("master_leads").update({last_contacted_at:now,current_status:nextLeadStatus,updated_at:now}).eq("id",lead.id);
-  const {data:acct}=await admin.from("outbound_email_accounts").select("total_sent").eq("id",row.sender_account_id).single();
-  await admin.from("outbound_email_accounts").update({last_sent_at:now,total_sent:Number(acct?.total_sent||0)+1}).eq("id",row.sender_account_id);
-  await admin.from("mail_merge_events").insert({campaign_recipient_id:row.id,campaign_id:campaignId,lead_id:lead.id,sender_account_id:row.sender_account_id,actor_id:campaign.created_by,event_type:"sent",details:{provider_message_id:providerId,provider_thread_id:providerThreadId||null,threaded_reply:sameSubject,dispatcher:"account",account_id:row.sender_account_id}});
+  const {error:leadSaveError}=await admin.from("master_leads").update({last_contacted_at:now,current_status:nextLeadStatus,updated_at:now}).eq("id",lead.id);
+  if(leadSaveError)throw new Error("Provider accepted the email, but the Master Lead Sheet status could not be saved: "+leadSaveError.message);
+  const {data:acct,error:accountReadError}=await admin.from("outbound_email_accounts").select("total_sent").eq("id",row.sender_account_id).single();
+  if(accountReadError)throw new Error("Provider accepted the email, but mailbox totals could not be read: "+accountReadError.message);
+  const {error:accountSaveError}=await admin.from("outbound_email_accounts").update({last_sent_at:now,total_sent:Number(acct?.total_sent||0)+1}).eq("id",row.sender_account_id);
+  if(accountSaveError)throw new Error("Provider accepted the email, but mailbox totals could not be updated: "+accountSaveError.message);
+  const {error:eventSaveError}=await admin.from("mail_merge_events").insert({campaign_recipient_id:row.id,campaign_id:campaignId,lead_id:lead.id,sender_account_id:row.sender_account_id,actor_id:campaign.created_by,event_type:"sent",details:{provider_message_id:acceptedMessageId,provider_thread_id:acceptedThreadId||null,threaded_reply:sameSubject,dispatcher:"account",account_id:row.sender_account_id}});
+  if(eventSaveError)throw new Error("Provider accepted the email, but the delivery event could not be recorded: "+eventSaveError.message);
   await finishCampaign(admin,campaignId);
   return {sent:1,failed:0,disconnected:0};
  }catch(error){
   const message=error instanceof Error?error.message:"Provider dispatch failed";
+  if(providerAccepted){
+   // Never label an accepted provider send as a delivery failure or make it
+   // eligible for automatic retry just because a later reporting write failed.
+   const {error:reconcileError}=await admin.from("mail_merge_campaign_recipients").update({
+    status:"Sent",sent_at:acceptedAt,provider_message_id:acceptedMessageId,
+    provider_thread_id:acceptedThreadId||null,updated_at:new Date().toISOString(),error_message:null
+   }).eq("id",row.id);
+   if(reconcileError)console.error("[mail-merge/worker] provider accepted but recipient reconciliation failed:",row.id,reconcileError.message);
+   const {error:leadRepairError}=await admin.from("master_leads").update({
+    last_contacted_at:acceptedAt,current_status:String(campaign.campaign_group||"Fresh Outreach"),updated_at:new Date().toISOString()
+   }).eq("id",lead.id);
+   if(leadRepairError)console.error("[mail-merge/worker] provider accepted but lead status reconciliation failed:",lead.id,leadRepairError.message);
+   const {error:eventRepairError}=await admin.from("mail_merge_events").insert({
+    campaign_recipient_id:row.id,campaign_id:campaignId,lead_id:lead.id,sender_account_id:row.sender_account_id,
+    actor_id:campaign.created_by,event_type:"sent",
+    details:{provider_message_id:acceptedMessageId,provider_thread_id:acceptedThreadId||null,dispatcher:"account",persistence_recovered:true,warning:message}
+   });
+   if(eventRepairError)console.error("[mail-merge/worker] provider accepted but delivery event reconciliation failed:",row.id,eventRepairError.message);
+   await finishCampaign(admin,campaignId);
+   return {sent:1,failed:0,disconnected:0,persistence_warning:message};
+  }
   const {data:currentAccount}=await admin.from("outbound_email_accounts").select("connection_status").eq("id",row.sender_account_id).maybeSingle();
   const isDisconnected=currentAccount?.connection_status==="Disconnected";
   await admin.from("mail_merge_campaign_recipients").update({status:isDisconnected?"Ready":"Failed",failed_at:isDisconnected?null:new Date().toISOString(),send_not_before:null,error_message:message,updated_at:new Date().toISOString()}).eq("id",row.id);
