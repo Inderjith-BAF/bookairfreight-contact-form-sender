@@ -9,7 +9,8 @@ export async function GET(request:Request){
  if(id){const {data:campaign,error}=await admin.from("mail_merge_campaigns").select("*").eq("id",id).maybeSingle(); if(error||!campaign)return NextResponse.json({error:error?.message||"Campaign not found."},{status:404});
   if(campaign.created_by!==profile.id)return NextResponse.json({error:"This saved campaign belongs to another user."},{status:404});
   const accountQuery=admin.from("outbound_email_accounts").select("id,email,employee_id,active,daily_send_limit,hourly_send_limit,health_status,total_sent,provider,connection_status,connection_error,last_verified_at").eq("active",true); if(profile.role==="member")accountQuery.eq("employee_id",profile.id);
-  const {data:accounts}=await accountQuery;
+  const {data:accounts,error:accountError}=await accountQuery;
+  if(accountError)return NextResponse.json({error:accountError.message},{status:500});
   const recipients:any[]=[];
   for(let offset=0;;offset+=1000){
    const {data:page,error:recipientError}=await admin.from("mail_merge_campaign_recipients")
