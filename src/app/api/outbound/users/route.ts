@@ -14,8 +14,49 @@ export async function POST(request:Request){
   if(error||!data.user)return NextResponse.json({error:error?.message??"Unable to create user."},{status:400});
   const {error:profileError}=await auth.admin.from("outbound_profiles").insert({id:data.user.id,full_name:fullName,role,active:true,tab_permissions:tabPermissions});
   if(profileError){await auth.admin.auth.admin.deleteUser(data.user.id);return NextResponse.json({error:profileError.message},{status:500});}
-  const accounts=String(body?.accounts??"").split(/[\n,]/).map(v=>v.trim().toLowerCase()).filter(Boolean);
-  if(accounts.length)await auth.admin.from("outbound_email_accounts").upsert(accounts.map((email:string)=>({email,employee_id:data.user!.id})),{onConflict:"email"});
+  const accounts = [...new Set(String(body?.accounts ?? "").split(/[\n,]/).map((value: string) => value.trim().toLowerCase()).filter(Boolean))];
+  const invalidAccount = accounts.find((value: string) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+  if (invalidAccount) {
+    await auth.admin.auth.admin.deleteUser(data.user.id);
+    return NextResponse.json({ error: "One of the assigned mailbox addresses is invalid: " + invalidAccount }, { status: 400 });
+  }
+
+  // Never upsert an email address blindly: onConflict would silently move an
+  // existing connected mailbox (and its OAuth credentials/history) to this user.
+  for (const mailbox of accounts) {
+    const { data: existing, error: lookupError } = await auth.admin
+      .from("outbound_email_accounts")
+      .select("id,employee_id")
+      .eq("email", mailbox)
+      .maybeSingle();
+    if (lookupError) {
+      await auth.admin.auth.admin.deleteUser(data.user.id);
+      return NextResponse.json({ error: lookupError.message }, { status: 500 });
+    }
+    if (existing?.employee_id) {
+      await auth.admin.auth.admin.deleteUser(data.user.id);
+      return NextResponse.json({ error: mailbox + " is already assigned to another team member. Reassign it explicitly before creating this user." }, { status: 409 });
+    }
+    if (existing) {
+      const { error: assignError } = await auth.admin
+        .from("outbound_email_accounts")
+        .update({ employee_id: data.user.id })
+        .eq("id", existing.id)
+        .is("employee_id", null);
+      if (assignError) {
+        await auth.admin.auth.admin.deleteUser(data.user.id);
+        return NextResponse.json({ error: assignError.message }, { status: 500 });
+      }
+    } else {
+      const { error: insertError } = await auth.admin
+        .from("outbound_email_accounts")
+        .insert({ email: mailbox, employee_id: data.user.id });
+      if (insertError) {
+        await auth.admin.auth.admin.deleteUser(data.user.id);
+        return NextResponse.json({ error: insertError.message }, { status: 500 });
+      }
+    }
+  }
   return NextResponse.json({userId:data.user.id});
 }
 
