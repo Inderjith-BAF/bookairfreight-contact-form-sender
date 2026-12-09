@@ -158,11 +158,14 @@ export async function POST(request:Request){
 
  const skipped=(rows||[]).length-queued;
  const remainingDispatchable=eligible.length-candidates.length;
- const [{count:stillQueued},{count:stillSending},{count:stillFailed}]=await Promise.all([
+ const [queuedCheck,sendingCheck,failedCheck]=await Promise.all([
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Queued"),
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Sending"),
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Failed")
  ]);
+ const countError=queuedCheck.error||sendingCheck.error||failedCheck.error;
+ if(countError)return NextResponse.json({error:"Could not verify the remaining campaign queue: "+countError.message},{status:500});
+ const stillQueued=queuedCheck.count,stillSending=sendingCheck.count,stillFailed=failedCheck.count;
  const hasActiveDispatch=Number(stillQueued||0)>0||Number(stillSending||0)>0;
  const finalStatus=hasActiveDispatch?"Queued":remainingDispatchable>0||Number(stillFailed||0)>0?"Paused":"Completed";
  const campaignUpdatedAt=new Date().toISOString();
