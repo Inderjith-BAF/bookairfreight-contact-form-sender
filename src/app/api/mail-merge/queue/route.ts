@@ -119,7 +119,7 @@ export async function POST(request:Request){
    const {data}=await admin.from("outbound_email_accounts").select("*").eq("id",sender).maybeSingle();
    account=data;accountCache.set(sender,account);
   }
-  if(!account||account.health_status==="Paused"||account.connection_status!=="Connected"||!account.refresh_token_encrypted){
+  if(!account||!account.active||account.health_status==="Paused"||account.connection_status!=="Connected"||!account.refresh_token_encrypted){
    reasons.disconnected+=items.length;
    if(account?.employee_id){
     const {data:existing}=await admin.from("mail_merge_notifications").select("id").eq("recipient_profile_id",account.employee_id).eq("account_id",account.id).eq("notification_type","account_disconnected").is("read_at",null).maybeSingle();
