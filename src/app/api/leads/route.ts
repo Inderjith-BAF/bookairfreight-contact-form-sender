@@ -100,6 +100,11 @@ export async function GET(request: Request) {
     data = result.data || [];
     count = result.count;
   }
+  if ((exportCsv || leadOwner) && count !== null && data.length < count) {
+    return NextResponse.json({
+      error: "The matching lead set exceeds the safe 100,000-row processing limit. Narrow the filters before exporting or filtering by owner."
+    }, { status: 413 });
+  }
   const { data: batches, error: batchError } = await admin.from("lead_import_batches").select("*").order("started_at", { ascending: false }).limit(20);
   // Import-batch metadata is ancillary; do not block lead browsing if its table/query is unavailable.
   if (batchError) return NextResponse.json({ error: "Could not load import history: " + batchError.message }, { status: 500 });
