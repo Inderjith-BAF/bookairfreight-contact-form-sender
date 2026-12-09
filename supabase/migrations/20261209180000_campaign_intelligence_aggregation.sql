@@ -133,6 +133,7 @@ as $$
         a.id is null
         or a.health_status = 'Paused'
         or a.connection_status is distinct from 'Connected'
+        or a.refresh_token_encrypted is null
       ) as has_disconnected
     from dispatch_accounts da
     left join public.outbound_email_accounts a on a.id = da.account_id
