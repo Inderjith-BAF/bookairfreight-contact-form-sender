@@ -96,7 +96,7 @@ export function OutboundOS(){
    if(signal?.aborted)return;
    setActivities(data.activities||[]);setActivitiesLoadedFor(`${dateFrom}:${dateTo}`);
  },[dateFrom,dateTo,tab]);
- useEffect(()=>{if(!session)return;const controller=new AbortController();load(session.access_token,controller.signal).catch(e=>{if(e instanceof Error&&e.name==="AbortError")return;setAuthError(e instanceof Error?e.message:"Unable to load.")});return()=>controller.abort()},[session,load]);
+ useEffect(()=>{if(!session)return;const controller=new AbortController();load(session.access_token,controller.signal).catch(e=>{if(e instanceof Error&&e.name==="AbortError")return;setProfile(null);setSequences([]);setTeam([]);setSelectedSequence("");setAuthError(e instanceof Error?e.message:"Unable to load.")});return()=>controller.abort()},[session,load]);
  useEffect(()=>{
    if(!session)return;
    const needsActivities=tab==="command"||tab==="intelligence"||tab==="my"||tab==="team";
