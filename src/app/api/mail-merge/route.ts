@@ -24,8 +24,11 @@ export async function GET(request:Request){
   return NextResponse.json({campaign,recipients:visible,accounts:accounts||[]});
  }
  let q=admin.from("mail_merge_campaigns").select("*").eq("created_by",profile.id).order("created_at",{ascending:false}).limit(100);
- const accountQuery=admin.from("outbound_email_accounts").select("id,email,employee_id,active,daily_send_limit,hourly_send_limit,health_status,total_sent,provider,connection_status,connection_error,last_verified_at").eq("active",true); if(profile.role==="member")accountQuery.eq("employee_id",profile.id); const [{data:campaigns,error},{data:accounts}]=await Promise.all([q,accountQuery]);
- if(error)return NextResponse.json({error:error.message},{status:500}); return NextResponse.json({campaigns:campaigns||[],accounts:accounts||[],canManage:manager(profile)});
+ const accountQuery=admin.from("outbound_email_accounts").select("id,email,employee_id,active,daily_send_limit,hourly_send_limit,health_status,total_sent,provider,connection_status,connection_error,last_verified_at").eq("active",true); if(profile.role==="member")accountQuery.eq("employee_id",profile.id);
+ const [{data:campaigns,error},{data:accounts,error:accountError}]=await Promise.all([q,accountQuery]);
+ if(error)return NextResponse.json({error:"Could not load saved campaigns: "+error.message},{status:500});
+ if(accountError)return NextResponse.json({error:"Could not load sending accounts: "+accountError.message},{status:500});
+ return NextResponse.json({campaigns:campaigns||[],accounts:accounts||[],canManage:manager(profile)});
 }
 export async function POST(request:Request){
  const auth=await requireOutboundUser(request); if("error" in auth)return auth.error; const {admin,profile}=auth; // Members may create and send their own campaigns; ownership and mailbox checks remain enforced on every campaign/recipient/dispatch endpoint.
