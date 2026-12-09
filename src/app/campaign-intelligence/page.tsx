@@ -54,6 +54,7 @@ export default function CampaignIntelligence() {
         const response = await fetch("/api/campaign-intelligence?" + params, {
           headers: { Authorization: "Bearer " + t },
           signal,
+          cache: "no-store",
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
