@@ -6,7 +6,11 @@ function requireKey(){const k=key();if(k.length!==32)throw new Error("MAIL_MERGE
 export function encryptSecret(value:string){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",requireKey(),iv);const out=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);return [iv,cipher.getAuthTag(),out].map(x=>x.toString("base64url")).join(".");}
 export function decryptSecret(value:string){const [iv,tag,data]=value.split(".").map(x=>Buffer.from(x,"base64url"));const decipher=crypto.createDecipheriv("aes-256-gcm",requireKey(),iv);decipher.setAuthTag(tag);return Buffer.concat([decipher.update(data),decipher.final()]).toString("utf8");}
 const stateSecret=()=>process.env.MAIL_MERGE_OAUTH_STATE_SECRET||process.env.MAIL_MERGE_TOKEN_ENCRYPTION_KEY||"";
-export function signOAuthState(payload:{provider:Provider;profileId:string;nonce:string}){const raw=Buffer.from(JSON.stringify(payload)).toString("base64url");const sig=crypto.createHmac("sha256",stateSecret()).update(raw).digest("base64url");return raw+"."+sig;}
+export function signOAuthState(payload:{provider:Provider;profileId:string;nonce:string}){
+ const raw=Buffer.from(JSON.stringify({...payload,issuedAt:Date.now()})).toString("base64url");
+ const sig=crypto.createHmac("sha256",stateSecret()).update(raw).digest("base64url");
+ return raw+"."+sig;
+}
 export function verifyOAuthState(state:string){
  const [raw,sig,...extra]=state.split(".");
  if(!raw||!sig||extra.length||!stateSecret())return null;
@@ -16,8 +20,10 @@ export function verifyOAuthState(state:string){
  // timingSafeEqual throws when buffer lengths differ; reject malformed input first.
  if(suppliedBytes.length!==expectedBytes.length||!crypto.timingSafeEqual(suppliedBytes,expectedBytes))return null;
  try{
-  const payload=JSON.parse(Buffer.from(raw,"base64url").toString()) as {provider:Provider;profileId:string;nonce:string};
-  if((payload.provider!=="google"&&payload.provider!=="microsoft")||typeof payload.profileId!=="string"||!payload.profileId||typeof payload.nonce!=="string"||!payload.nonce)return null;
+  const payload=JSON.parse(Buffer.from(raw,"base64url").toString()) as {provider:Provider;profileId:string;nonce:string;issuedAt:number};
+  if((payload.provider!=="google"&&payload.provider!=="microsoft")||typeof payload.profileId!=="string"||!payload.profileId||typeof payload.nonce!=="string"||!payload.nonce||!Number.isFinite(payload.issuedAt))return null;
+  const age=Date.now()-payload.issuedAt;
+  if(age<0||age>10*60*1000)return null;
   return payload;
  }catch{return null;}
 }
