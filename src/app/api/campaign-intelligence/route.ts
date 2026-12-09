@@ -15,7 +15,7 @@ export async function GET(request:Request){
  const auth=await requireOutboundUser(request);if("error" in auth)return auth.error;
  const {admin,profile}=auth;const {searchParams}=new URL(request.url);
  const country=searchParams.get("country")||"",group=searchParams.get("group")||"",account=searchParams.get("account")||"";
- const requestedPage=Math.max(1,Number(searchParams.get("page")||1)||1);
+ const requestedPage=Math.max(1,Number.parseInt(searchParams.get("page")||"1",10)||1);
  const pageSize=10;
  let accountCampaignIds:string[]|null=null;
  if(account){
