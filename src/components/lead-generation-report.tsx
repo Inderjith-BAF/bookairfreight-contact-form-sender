@@ -38,7 +38,7 @@ export function LeadGenerationReport() {
       if (!res.ok) throw new Error(body.error || "Could not load lead-generation metrics");
       if (signal?.aborted) return;
       setReport(body);
-    } catch(e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : "Could not load report"); }
+    } catch(e) { if (!signal?.aborted) { setReport(null); setError(e instanceof Error ? e.message : "Could not load report"); } }
     finally { if (!signal?.aborted) setBusy(false); }
   },[supabase]);
   useEffect(()=>{
