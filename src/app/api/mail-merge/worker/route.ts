@@ -29,7 +29,7 @@ async function finishCampaign(admin:any,campaignId:string){
   admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Failed"),
   admin.from("mail_merge_campaigns").select("status").eq("id",campaignId).maybeSingle()
  ]);
- if(queued||active||!campaign||campaign.status==="Paused")return;
+ if(queued||active||!campaign||campaign.status!=="Queued")return;
  const nextStatus=(ready||failed)?"Paused":"Completed";
  const updatedAt=new Date().toISOString();
  await admin.from("mail_merge_campaigns").update({
