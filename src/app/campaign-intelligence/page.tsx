@@ -66,7 +66,7 @@ export default function CampaignIntelligence() {
         setCountries(data.filters?.countries || []);
         setGroups(data.filters?.groups || []);
       } catch (error) {
-        setErr(
+        if (!signal?.aborted) setErr(
           error instanceof Error
             ? error.message
             : "Unable to load intelligence",
