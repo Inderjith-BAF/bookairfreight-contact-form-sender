@@ -106,7 +106,7 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
     ?"Sending account is inactive. Reactivate the mailbox before dispatch."
     :account.connection_status!=="Connected"||!account.refresh_token_encrypted
      ?"Sending account is disconnected. Reconnect the mailbox before dispatch."
-    :"Sending account is paused for health review. Resume it before dispatch.",
+    :"Sending account is paused or restricted for health review. Resolve its health state before dispatch.",
    updated_at:new Date().toISOString()
   }).eq("id",row.id);
   await finishCampaign(admin,campaignId);
