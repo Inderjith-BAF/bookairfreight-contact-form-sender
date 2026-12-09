@@ -158,7 +158,13 @@ export async function POST(request:Request){
 
  const skipped=(rows||[]).length-queued;
  const remainingDispatchable=eligible.length-candidates.length;
- const finalStatus=queued?"Queued":remainingDispatchable>0?"Paused":"Completed";
+ const [{count:stillQueued},{count:stillSending},{count:stillFailed}]=await Promise.all([
+  admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Queued"),
+  admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Sending"),
+  admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",campaignId).eq("status","Failed")
+ ]);
+ const hasActiveDispatch=Number(stillQueued||0)>0||Number(stillSending||0)>0;
+ const finalStatus=hasActiveDispatch?"Queued":remainingDispatchable>0||Number(stillFailed||0)>0?"Paused":"Completed";
  const campaignUpdatedAt=new Date().toISOString();
  await admin.from("mail_merge_campaigns").update({
   status:finalStatus,
