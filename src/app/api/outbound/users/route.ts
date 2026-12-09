@@ -39,9 +39,43 @@ export async function PATCH(request:Request){
   if(userError)return NextResponse.json({error:userError.message},{status:400});
   const {error:profileError}=await auth.admin.from("outbound_profiles").update({full_name:fullName,role,active,tab_permissions:tabPermissions}).eq("id",userId);
   if(profileError)return NextResponse.json({error:profileError.message},{status:500});
-  const accounts=String(body?.accounts??"").split(/[\n,]/).map(v=>v.trim().toLowerCase()).filter(Boolean);
-  const {error:deleteAccountsError}=await auth.admin.from("outbound_email_accounts").delete().eq("employee_id",userId);
-  if(deleteAccountsError)return NextResponse.json({error:deleteAccountsError.message},{status:500});
-  if(accounts.length){const {error:accountError}=await auth.admin.from("outbound_email_accounts").upsert(accounts.map((account:string)=>({email:account,employee_id:userId})),{onConflict:"email"});if(accountError)return NextResponse.json({error:accountError.message},{status:500});}
+  // Keep mailbox rows stable: deleting and recreating them would discard OAuth
+  // tokens, provider IDs, health state and the IDs referenced by campaign history.
+  // Only synchronize assignments when the caller explicitly supplied the field.
+  if (typeof body?.accounts === "string") {
+    const accounts = [...new Set(body.accounts.split(/[\n,]/).map((v: string) => v.trim().toLowerCase()).filter(Boolean))];
+    const { data: currentAccounts, error: currentAccountsError } = await auth.admin
+      .from("outbound_email_accounts")
+      .select("id,email")
+      .eq("employee_id", userId);
+    if (currentAccountsError) {
+      return NextResponse.json({ error: currentAccountsError.message }, { status: 500 });
+    }
+
+    const requested = new Set(accounts);
+    const removedIds = (currentAccounts || [])
+      .filter((account: { id: string; email: string }) => !requested.has(String(account.email).toLowerCase()))
+      .map((account: { id: string }) => account.id);
+
+    // Unassign removed mailboxes without deleting their connection or history.
+    if (removedIds.length) {
+      const { error: unassignError } = await auth.admin
+        .from("outbound_email_accounts")
+        .update({ employee_id: null })
+        .in("id", removedIds);
+      if (unassignError) {
+        return NextResponse.json({ error: unassignError.message }, { status: 500 });
+      }
+    }
+
+    if (accounts.length) {
+      const { error: accountError } = await auth.admin
+        .from("outbound_email_accounts")
+        .upsert(accounts.map((account: string) => ({ email: account, employee_id: userId })), { onConflict: "email" });
+      if (accountError) {
+        return NextResponse.json({ error: accountError.message }, { status: 500 });
+      }
+    }
+  }
   return NextResponse.json({updated:true,passwordChanged:Boolean(newPassword)});
 }
