@@ -83,7 +83,7 @@ export function OutboundOS(){
   const [dateFrom,setDateFrom]=useState(()=>localToday()); const [dateTo,setDateTo]=useState(()=>localToday()); const [activitiesLoadedFor,setActivitiesLoadedFor]=useState("");
 
  const load=useCallback(async(token:string,signal?:AbortSignal)=>{
-   const res=await fetch("/api/outbound/data?includeActivities=false",{headers:{Authorization:"Bearer "+token},signal});
+   const res=await fetch("/api/outbound/data?includeActivities=false",{headers:{Authorization:"Bearer "+token},signal,cache:"no-store"});
    const data=await res.json(); if(!res.ok)throw new Error(data.error||"Unable to load outbound data");
    if(signal?.aborted)return;
    setProfile(data.profile);setSequences(data.sequences||[]);setTeam(data.team||[]);
