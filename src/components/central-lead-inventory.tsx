@@ -143,6 +143,9 @@ export function CentralLeadInventory() {
       if (signal?.aborted) return;
       setLeads(data.leads || []); setTotalLeads(Number(data.total || 0)); setServerPageCount(Number(data.pageCount || 1));
       setTeam(data.team || []); setCurrentRole(String(data.currentRole || "").toLowerCase());
+    } catch (error) {
+      if (!signal?.aborted) { setLeads([]); setTotalLeads(0); setServerPageCount(1); }
+      throw error;
     } finally { if (!signal?.aborted) setIsLoading(false); }
   }, [q, source, tablePage, columnFilters, excelFilters]);
   useEffect(() => {
