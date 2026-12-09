@@ -93,9 +93,10 @@ export default function MailMergePage(){
   if(!token)return;
   try{const d=await api("/api/mail-merge/notifications");setNotifications(d.notifications||[])}catch{}
  },[api,token]);
- const load=useCallback(async()=>{
+ const load=useCallback(async(signal?:AbortSignal)=>{
   if(!token)return;
-  const d=await api("/api/mail-merge");
+  const d=await api("/api/mail-merge",{signal});
+  if(signal?.aborted)return;
   setCampaigns(d.campaigns||[]);
   setAccounts(d.accounts||[]);
   setSelectedAccounts(prev=>prev);
@@ -186,7 +187,12 @@ export default function MailMergePage(){
  },[api,selectedAccounts,accounts]);
 
  useEffect(()=>{let mounted=true;(async()=>{const {data}=await supabase.auth.getSession();if(!mounted)return;setToken(data.session?.access_token||"");setAuthLoading(false)})();const {data}=supabase.auth.onAuthStateChange((_event,session)=>{setToken(session?.access_token||"");setAuthLoading(false)});const p=new URLSearchParams(window.location.search);if(p.get("connection")==="success"){setMsg((p.get("email")||"Mailbox")+" connected successfully. It is now available for outreach.");window.history.replaceState({},document.title,window.location.pathname)}return()=>{mounted=false;data.subscription.unsubscribe()}},[supabase]);
- useEffect(()=>{if(token)load().catch(e=>setErr(e.message))},[token,load]);
+ useEffect(()=>{
+  if(!token)return;
+  const controller=new AbortController();
+  load(controller.signal).catch(e=>{if(e instanceof Error&&e.name!=="AbortError")setErr(e.message)});
+  return()=>controller.abort();
+ },[token,load]);
  useEffect(()=>{if(!token)return;loadNotifications();const timer=window.setInterval(loadNotifications,30000);return()=>window.clearInterval(timer)},[token,loadNotifications]);
  // resumeCampaign is intentionally excluded because it is a function declaration recreated on render; token/resumeLoaded are the actual triggers.
  // eslint-disable-next-line react-hooks/exhaustive-deps
