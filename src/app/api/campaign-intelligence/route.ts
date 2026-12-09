@@ -73,7 +73,7 @@ export async function GET(request:Request){
   p_account_id:account||null
  });
  if(aggregateError)return campaignQueryFailure("campaign_metrics_aggregate",aggregateError);
- const aggregateByCampaign=new Map((aggregateRows||[]).map((item:any)=>[String(item.campaign_id),item]));
+ const aggregateByCampaign=new Map<string,any>((aggregateRows||[]).map((item:any)=>[String(item.campaign_id),item] as [string,any]));
  const rows=campaigns.map((campaign:any)=>{
   const metric=aggregateByCampaign.get(String(campaign.id))||{};
   const recipients=Number(metric.recipients||0),sent=Number(metric.sent||0),ready=Number(metric.ready||0);
