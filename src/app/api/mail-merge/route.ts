@@ -20,8 +20,11 @@ export async function GET(request:Request){
    recipients.push(...(page||[]));
    if(!page||page.length<1000)break;
   }
-  const visible=profile.role==="member"?recipients.filter((r:any)=>r.master_leads?.lead_owner===profile.id):recipients;
-  return NextResponse.json({campaign,recipients:visible,accounts:accounts||[]});
+  // Campaign ownership already scopes this detail endpoint. Keep every
+  // recipient in the owner's campaign visible even if a lead was reassigned
+  // after the campaign was created; filtering by current lead owner made
+  // historical campaign totals disagree with Campaign Intelligence.
+  return NextResponse.json({campaign,recipients,accounts:accounts||[]});
  }
  let q=admin.from("mail_merge_campaigns").select("*").eq("created_by",profile.id).order("created_at",{ascending:false}).limit(100);
  const accountQuery=admin.from("outbound_email_accounts").select("id,email,employee_id,active,daily_send_limit,hourly_send_limit,health_status,total_sent,provider,connection_status,connection_error,last_verified_at").eq("active",true); if(profile.role==="member")accountQuery.eq("employee_id",profile.id);
