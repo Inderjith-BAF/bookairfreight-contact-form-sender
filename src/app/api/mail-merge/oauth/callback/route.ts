@@ -33,6 +33,9 @@ export async function GET(request:Request){
  if(existingAccount?.employee_id&&existingAccount.employee_id!==parsed.profileId){
   return NextResponse.redirect(new URL("/mail-merge?connection=error&reason="+encodeURIComponent("This mailbox is already assigned to another team member. Ask an administrator to reassign it first."),request.url));
  }
+ if(!token.refresh_token&&!existingAccount?.refresh_token_encrypted){
+  return NextResponse.redirect(new URL("/mail-merge?connection=error&reason="+encodeURIComponent("The provider did not issue a durable refresh token. Reconnect and approve offline access before sending."),request.url));
+ }
  const row:any={email,employee_id:parsed.profileId,active:true,daily_send_limit:Number(existingAccount?.daily_send_limit||100),hourly_send_limit:Number(existingAccount?.hourly_send_limit||20),health_status:"Healthy",total_sent:Number(existingAccount?.total_sent||0),provider,provider_account_id:providerId,connection_status:"Connected",connection_error:null,refresh_token_encrypted:token.refresh_token?encryptSecret(token.refresh_token):(existingAccount?.refresh_token_encrypted||null),access_token_encrypted:encryptSecret(token.access_token),access_token_expires_at:new Date(Date.now()+Number(token.expires_in||3600)*1000).toISOString(),last_verified_at:new Date().toISOString()};
  const existing=existingAccount;
  const result=existing?await admin.from("outbound_email_accounts").update(row).eq("id",existing.id).select("*").single():await admin.from("outbound_email_accounts").insert(row).select("*").single();
