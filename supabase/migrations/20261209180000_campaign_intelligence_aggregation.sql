@@ -1,3 +1,7 @@
+alter table public.mail_merge_campaigns
+  add column if not exists started_at timestamptz,
+  add column if not exists completed_at timestamptz;
+
 -- Cover mailbox-specific campaign filtering and the recent-send capacity checks.
 create index if not exists mmcr_sender_campaign_idx
   on public.mail_merge_campaign_recipients(sender_account_id, campaign_id);
