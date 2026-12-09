@@ -113,6 +113,7 @@ as $$
       da.campaign_id,
       bool_or(
         a.id is not null
+        and a.active
         and a.health_status <> 'Paused'
         and a.connection_status = 'Connected'
         and a.refresh_token_encrypted is not null
@@ -131,6 +132,7 @@ as $$
       ) as has_capacity,
       bool_or(
         a.id is null
+        or not a.active
         or a.health_status = 'Paused'
         or a.connection_status is distinct from 'Connected'
         or a.refresh_token_encrypted is null
