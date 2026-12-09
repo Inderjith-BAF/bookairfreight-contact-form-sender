@@ -1,11 +1,33 @@
 "use client";
-import {useCallback,useEffect,useState} from "react"; import {HeartPulse,RefreshCw,ShieldCheck,PauseCircle,Activity} from "lucide-react"; import {BlueprintNav} from "@/components/blueprint-nav"; import {getSupabaseBrowser} from "@/lib/supabase-browser"; import {AnimatedNumber} from "@/components/animated-number";
+import {useCallback,useEffect,useRef,useState} from "react"; import {HeartPulse,RefreshCw,ShieldCheck,PauseCircle,Activity} from "lucide-react"; import {BlueprintNav} from "@/components/blueprint-nav"; import {getSupabaseBrowser} from "@/lib/supabase-browser"; import {AnimatedNumber} from "@/components/animated-number";
 type Row={id:string;email:string;health_status:string;daily_send_limit:number;hourly_send_limit:number;total_sent:number;metrics:{attempted:number;accepted:number;failures:number;hard_bounces:number;soft_bounces:number;opens:number;replies:number;unsubscribes:number;auth_ok:boolean;recent_events:number;weekly_events:number}};
 const pct=(a:number,b:number)=>b?Math.round(a/b*100):0;
 export default function AccountHealth(){const [token,setToken]=useState("");const [rows,setRows]=useState<Row[]>([]);const [busy,setBusy]=useState(false);const [err,setErr]=useState("");
-const load=useCallback(async(t=token)=>{if(!t)return;setBusy(true);try{const r=await fetch("/api/account-health",{headers:{Authorization:"Bearer "+t}});const d=await r.json();if(!r.ok)throw new Error(d.error);setRows(d.accounts||[])}catch(e){setErr(e instanceof Error?e.message:"Unable to load health")}finally{setBusy(false)}},[token]);
+const requestRef=useRef<AbortController|null>(null);
+const load=useCallback(async(t=token)=>{
+ if(!t)return;
+ requestRef.current?.abort();
+ const controller=new AbortController();
+ requestRef.current=controller;
+ setBusy(true);setErr("");
+ try{
+  const r=await fetch("/api/account-health",{headers:{Authorization:"Bearer "+t},signal:controller.signal,cache:"no-store"});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"Unable to load account health");
+  if(!controller.signal.aborted)setRows(d.accounts||[]);
+ }catch(e){
+  if(!controller.signal.aborted){
+   setErr(e instanceof Error?e.message:"Unable to load health");
+   setRows([]);
+  }
+ }finally{
+  if(requestRef.current===controller)requestRef.current=null;
+  if(!controller.signal.aborted)setBusy(false);
+ }
+},[token]);
 useEffect(()=>{let active=true;getSupabaseBrowser().auth.getSession().then(({data})=>{if(active)setToken(data.session?.access_token||"")});return()=>{active=false}},[]);
 useEffect(()=>{if(token)void load(token)},[token,load]);
+useEffect(()=>()=>requestRef.current?.abort(),[]);
 const summary={healthy:rows.filter(x=>x.health_status==="Healthy").length,watch:rows.filter(x=>x.health_status==="Watch").length,paused:rows.filter(x=>x.health_status==="Paused").length};
 return <main className="os-page-enter min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 p-4 text-slate-900 md:p-8"><div className="mx-auto max-w-[1500px]"><BlueprintNav/><header className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-blue-100 bg-white/85 p-6 shadow-sm"><div><div className="flex items-center gap-2 text-xs font-black uppercase tracking-[.2em] text-indigo-500"><HeartPulse size={15}/> Deliverability control</div><h1 className="mt-2 text-3xl font-black">Account Health</h1><p className="mt-1 text-sm text-slate-500">Per-account sending safety, provider events, suppression activity and directional health.</p></div><button onClick={()=>load()} className="rounded-xl border border-blue-100 p-3 text-indigo-600 transition hover:-translate-y-0.5">{busy?<RefreshCw className="animate-spin" size={18}/>:<RefreshCw size={18}/>}</button></header>
 <div className="os-stagger mb-5 grid gap-3 sm:grid-cols-3">{[["Healthy",summary.healthy,"text-emerald-600","bg-emerald-50"],["Watch",summary.watch,"text-amber-600","bg-amber-50"],["Paused",summary.paused,"text-rose-600","bg-rose-50"]].map(([l,n,c,b])=><div key={String(l)} className={`os-card rounded-2xl border border-blue-100 ${b} p-5 transition`}><div className={`text-3xl font-black ${c}`}><AnimatedNumber value={Number(n)}/></div><div className="mt-1 text-xs font-black uppercase tracking-wider text-slate-500">{l} accounts</div></div>)}</div>
