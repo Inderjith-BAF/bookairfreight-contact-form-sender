@@ -113,11 +113,6 @@ export async function GET(request:Request){
  const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
- const visibleUnsubscribedIds=new Set(leads.filter((lead:any)=>lead.current_status==="Unsubscribed").map((lead:any)=>String(lead.id)));
- for(const campaign of pageRows){
-  const rs=recipientsByCampaign.get(String(campaign.id))||[];
-  campaign.metrics.unsubscribes=rs.filter((recipient:any)=>visibleUnsubscribedIds.has(String(recipient.lead_id||""))).length;
- }
  const {data:replyEvents,error:replyEventsError}=await admin.from("mail_merge_events")
   .select("id,campaign_id,lead_id,sender_account_id,created_at,details")
   .eq("event_type","reply").order("created_at",{ascending:false}).limit(200);
