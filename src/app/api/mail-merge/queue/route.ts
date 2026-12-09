@@ -116,7 +116,8 @@ export async function POST(request:Request){
   if(sender==="unassigned"){reasons.unassigned+=items.length;continue;}
   let account=accountCache.get(sender);
   if(!account){
-   const {data}=await admin.from("outbound_email_accounts").select("*").eq("id",sender).maybeSingle();
+   const {data,error:accountError}=await admin.from("outbound_email_accounts").select("*").eq("id",sender).maybeSingle();
+   if(accountError)return NextResponse.json({error:"Could not verify sender mailbox readiness: "+accountError.message},{status:500});
    account=data;accountCache.set(sender,account);
   }
   if(!account||!account.active||account.health_status==="Paused"||account.connection_status!=="Connected"||!account.refresh_token_encrypted){
@@ -131,12 +132,14 @@ export async function POST(request:Request){
    const now=new Date();
    const dayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).toISOString();
    const hourStart=new Date(now.getTime()-60*60*1000).toISOString();
-   const [{count:sentToday},{count:sentHour}]=await Promise.all([
+   const [dailyResult,hourlyResult]=await Promise.all([
     admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("sender_account_id",sender).not("sent_at","is",null).gte("sent_at",dayStart),
     admin.from("mail_merge_campaign_recipients").select("id",{count:"exact",head:true}).eq("sender_account_id",sender).not("sent_at","is",null).gte("sent_at",hourStart)
    ]);
-   remainingDaily.set(sender,Math.max(0,Number(account.daily_send_limit||100)-Number(sentToday||0)));
-   remainingHourly.set(sender,Math.max(0,Number(account.hourly_send_limit||20)-Number(sentHour||0)));
+   const capError=dailyResult.error||hourlyResult.error;
+   if(capError)return NextResponse.json({error:"Could not verify sender mailbox capacity: "+capError.message},{status:500});
+   remainingDaily.set(sender,Math.max(0,Number(account.daily_send_limit||100)-Number(dailyResult.count||0)));
+   remainingHourly.set(sender,Math.max(0,Number(account.hourly_send_limit||20)-Number(hourlyResult.count||0)));
   }
   const allowed=Math.max(0,Math.min(10,items.length,remainingDaily.get(sender)||0,remainingHourly.get(sender)||0));
   const take=items.slice(0,allowed);
