@@ -103,8 +103,8 @@ export async function GET(request: Request) {
   const { data: batches, error: batchError } = await admin.from("lead_import_batches").select("*").order("started_at", { ascending: false }).limit(20);
   // Import-batch metadata is ancillary; do not block lead browsing if its table/query is unavailable.
   if (batchError) console.error("Master Lead Sheet import-batch metadata unavailable:", batchError.message);
-  const ownerIds = [...new Set((data || []).map((lead: any) => lead.lead_owner).filter(Boolean))];
-  const { data: owners } = ownerIds.length ? await admin.from("outbound_profiles").select("id,full_name").in("id", ownerIds) : { data: [] as any[] };
+  const profileIds = [...new Set((data || []).flatMap((lead: any) => [lead.lead_owner,lead.uploaded_by]).filter(Boolean))];
+  const { data: owners } = profileIds.length ? await admin.from("outbound_profiles").select("id,full_name").in("id", profileIds) : { data: [] as any[] };
   const ownerNames = new Map((owners || []).map((owner: any) => [owner.id, owner.full_name]));
   // Resolve the latest outreach mailbox used for each visible lead.
   const visibleLeadIds = [...new Set((data || []).map((lead:any) => String(lead.id)))];
@@ -146,7 +146,7 @@ export async function GET(request: Request) {
     ...lead,
     lead_owner_name: ownerNames.get(lead.lead_owner) || "Unassigned",
     outreach_account_email: outreachByLead.get(String(lead.id)) || "",
-    uploader_name: ownerNames.get(lead.lead_owner) || "Unassigned",
+    uploader_name: ownerNames.get(lead.uploaded_by) || "Not tracked",
     fresh_outreach_owner_id: freshOwnerId(lead.fresh_outreach_assigned_to)
   }));
 
@@ -229,7 +229,8 @@ export async function POST(request: Request) {
         fresh_outreach_assigned_to: value(raw, "Assigned to (Fresh Outreach)", "Assigned to Fresh Outreach"),
         fresh_outreach_assigned_date: value(raw, "Assigned Date (Fresh Outreach)"),
         current_status: "New",
-        lead_owner: profile.id
+        lead_owner: profile.id,
+        uploaded_by: profile.id
       };
       candidates.push({ row_number: i + 1, email, company_name: company, record });
       continue;
