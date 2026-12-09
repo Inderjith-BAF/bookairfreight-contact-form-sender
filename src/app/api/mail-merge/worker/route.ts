@@ -161,7 +161,11 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
    }).eq("id",row.id);
    if(reconcileError)console.error("[mail-merge/worker] provider accepted but recipient reconciliation failed:",row.id,reconcileError.message);
    const {error:leadRepairError}=await admin.from("master_leads").update({
-    last_contacted_at:acceptedAt,current_status:String(campaign.campaign_group||"Fresh Outreach"),updated_at:new Date().toISOString()
+    last_contacted_at:acceptedAt,
+    current_status:["Fresh Outreach","Follow-up 1","Follow-up 2","Follow-up 3"].includes(String(campaign.campaign_group||""))
+     ?String(campaign.campaign_group)
+     :(String(lead.current_status||"New")==="New"?"Fresh Outreach":String(lead.current_status||"Fresh Outreach")),
+    updated_at:new Date().toISOString()
    }).eq("id",lead.id);
    if(leadRepairError)console.error("[mail-merge/worker] provider accepted but lead status reconciliation failed:",lead.id,leadRepairError.message);
    const {error:eventRepairError}=await admin.from("mail_merge_events").insert({
