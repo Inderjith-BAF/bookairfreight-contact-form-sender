@@ -60,14 +60,17 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
  // A campaign can be paused while a worker is already processing a queued
  // recipient. Re-check the campaign status after claiming the row so a pause
  // actually stops delivery and never sends another message from that campaign.
- if(campaign.status==="Paused"){
+ if(campaign.status!=="Queued"){
+  const cancelled=campaign.status==="Cancelled";
   await admin.from("mail_merge_campaign_recipients").update({
-   status:"Ready",
+   status:cancelled?"Skipped":"Ready",
    send_not_before:null,
-   error_message:"Campaign is paused; recipient returned to Ready without sending.",
+   error_message:cancelled
+    ?"Campaign was cancelled; recipient was stopped before provider delivery."
+    :"Campaign is not in Queued state; recipient returned to Ready without sending.",
    updated_at:new Date().toISOString()
   }).eq("id",row.id).eq("status","Sending");
-  return {sent:0,failed:0,disconnected:0,paused:1};
+  return {sent:0,failed:0,disconnected:0,paused:cancelled?0:1,cancelled:cancelled?1:0};
  }
 
  // Re-check stage eligibility immediately before provider delivery. A lead can
