@@ -113,9 +113,13 @@ export async function GET(request:Request){
  const pageCount=Math.max(1,Math.ceil(totalCampaigns/pageSize));
  const safePage=Math.min(requestedPage,pageCount);
  const pageRows=rows.slice((safePage-1)*pageSize,safePage*pageSize);
- const {data:replyEvents,error:replyEventsError}=await admin.from("mail_merge_events")
-  .select("id,campaign_id,lead_id,sender_account_id,created_at,details")
-  .eq("event_type","reply").order("created_at",{ascending:false}).limit(200);
+ let replyEventQuery=admin.from("mail_merge_events")
+  .select(profile.role==="member"
+   ?"id,campaign_id,lead_id,sender_account_id,created_at,details,mail_merge_campaigns!inner(created_by)"
+   :"id,campaign_id,lead_id,sender_account_id,created_at,details")
+  .eq("event_type","reply");
+ if(profile.role==="member")replyEventQuery=replyEventQuery.eq("mail_merge_campaigns.created_by",profile.id);
+ const {data:replyEvents,error:replyEventsError}=await replyEventQuery.order("created_at",{ascending:false}).limit(200);
  if(replyEventsError)return campaignQueryFailure("recent_reply_events",replyEventsError);
  const replyCampaignIds=[...new Set((replyEvents||[]).map((event:any)=>String(event.campaign_id||"")).filter(Boolean))];
  const replyLeadIds=[...new Set((replyEvents||[]).map((event:any)=>String(event.lead_id||"")).filter(Boolean))];
