@@ -140,9 +140,10 @@ export function CentralLeadInventory() {
       const res = await fetch("/api/lead-inventory?" + params, { headers: { Authorization: "Bearer " + t }, signal });
       const data = await readJsonResponse(res);
       if (!res.ok) throw new Error(data.error || "Could not load central inventory");
+      if (signal?.aborted) return;
       setLeads(data.leads || []); setTotalLeads(Number(data.total || 0)); setServerPageCount(Number(data.pageCount || 1));
       setTeam(data.team || []); setCurrentRole(String(data.currentRole || "").toLowerCase());
-    } finally { setIsLoading(false); }
+    } finally { if (!signal?.aborted) setIsLoading(false); }
   }, [q, source, tablePage, columnFilters, excelFilters]);
   useEffect(() => {
     let alive = true;
