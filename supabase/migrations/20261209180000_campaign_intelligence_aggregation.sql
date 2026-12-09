@@ -121,13 +121,13 @@ as $$
           select count(*)
           from public.mail_merge_campaign_recipients sent_today
           where sent_today.sender_account_id = a.id
-            and sent_today.sent_at >= date_trunc('day', now())
+            and (sent_today.sent_at >= date_trunc('day', now()) or sent_today.status = 'Sending')
         ) < coalesce(a.daily_send_limit, 100)
         and (
           select count(*)
           from public.mail_merge_campaign_recipients sent_hour
           where sent_hour.sender_account_id = a.id
-            and sent_hour.sent_at >= now() - interval '1 hour'
+            and (sent_hour.sent_at >= now() - interval '1 hour' or sent_hour.status = 'Sending')
         ) < coalesce(a.hourly_send_limit, 20)
       ) as has_capacity,
       bool_or(
