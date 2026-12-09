@@ -17,7 +17,7 @@ export async function GET(request: Request) {
         .order("activity_date", { ascending: false })
         .order("id", { ascending: true })
         .range(offset, offset + pageSize - 1);
-      if (profile.role === "member" && scope !== "team") query = query.eq("employee_id", profile.id);
+      if (scope !== "team") query = query.eq("employee_id", profile.id);
       if (from) query = query.gte("activity_date", from);
       if (to) query = query.lte("activity_date", to);
       if (channel && channel !== "all") query = query.eq("channel", channel);
