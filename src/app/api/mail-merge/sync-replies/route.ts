@@ -302,9 +302,9 @@ export async function POST(request: Request) {
           continue;
         }
         let row: any;
+        const threadMatch = account.provider === "google" ? threadMap.get(message.threadId) : null;
         const senderEmail = from.match(/[A-Z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() || "";
         const leadId = leadIdByEmail.get(senderEmail) || (threadMatch?.lead_id ? String(threadMatch.lead_id) : "");
-        const leadId = leadIdByEmail.get(senderEmail);
         if (!leadId || senderEmail === normalized(account.email)) continue;
         // Automatic responses are tracked separately and never count as human replies.
         if (isAutoReply(subject, body, message.headers || [])) {
