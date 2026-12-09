@@ -9,16 +9,12 @@ set search_path = ''
 as $$
 declare
   v_next_send_at timestamptz;
-  v_owner uuid;
   v_daily_limit integer;
   v_hourly_limit integer;
   v_sent_today bigint;
   v_sent_hour bigint;
   v_candidate uuid;
   v_batch uuid;
-  v_first_account uuid;
-  v_first_campaign uuid;
-  v_first_batch uuid;
   v_interval_seconds integer;
 begin
   if p_account_id is null then return; end if;
@@ -36,8 +32,8 @@ begin
    where status = 'Sending'
      and updated_at < now() - interval '10 minutes';
 
-  select a.employee_id, a.daily_send_limit, a.hourly_send_limit
-    into v_owner, v_daily_limit, v_hourly_limit
+  select a.daily_send_limit, a.hourly_send_limit
+    into v_daily_limit, v_hourly_limit
     from public.outbound_email_accounts a
    where a.id = p_account_id;
   if not found then return; end if;
@@ -74,26 +70,8 @@ begin
     return;
   end if;
 
-  -- A member's oldest outstanding account/batch runs first. A later account
-  -- cannot start until all recipients in that batch are terminal.
-  if v_owner is not null then
-    select batches.sender_account_id, batches.campaign_id, batches.batch_key
-      into v_first_account, v_first_campaign, v_first_batch
-      from (
-        select r.sender_account_id, r.campaign_id,
-               coalesce(r.batch_id, r.id) as batch_key,
-               min(r.created_at) as first_created_at,
-               min(r.id::text) as first_id
-          from public.mail_merge_campaign_recipients r
-          join public.outbound_email_accounts a on a.id = r.sender_account_id
-         where a.employee_id = v_owner
-           and r.status in ('Queued', 'Sending')
-         group by r.sender_account_id, r.campaign_id, coalesce(r.batch_id, r.id)
-         order by min(r.created_at), min(r.id::text)
-         limit 1
-      ) batches;
-    if v_first_account is not null and v_first_account <> p_account_id then return; end if;
-  end if;
+  -- Each mailbox dispatches independently; the per-account lock and pacing
+  -- timer do not serialize other mailboxes owned by the same employee.
 
   select r.id, coalesce(r.batch_id, r.id)
     into v_candidate, v_batch
@@ -101,11 +79,6 @@ begin
    where r.sender_account_id = p_account_id
      and r.status = 'Queued'
      and coalesce(r.send_not_before, now()) <= now()
-     and (v_first_account is null or (
-       r.sender_account_id = v_first_account
-       and r.campaign_id = v_first_campaign
-       and coalesce(r.batch_id, r.id) = v_first_batch
-     ))
    order by r.created_at, r.id
    limit 1
    for update skip locked;
