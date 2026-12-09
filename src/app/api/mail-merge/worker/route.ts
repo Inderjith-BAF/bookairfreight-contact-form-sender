@@ -31,7 +31,12 @@ async function finishCampaign(admin:any,campaignId:string){
  ]);
  if(queued||active||!campaign||campaign.status==="Paused")return;
  const nextStatus=(ready||failed)?"Paused":"Completed";
- await admin.from("mail_merge_campaigns").update({status:nextStatus,updated_at:new Date().toISOString()}).eq("id",campaignId);
+ const updatedAt=new Date().toISOString();
+ await admin.from("mail_merge_campaigns").update({
+  status:nextStatus,
+  completed_at:nextStatus==="Completed"?updatedAt:null,
+  updated_at:updatedAt
+ }).eq("id",campaignId);
 }
 
 async function dispatchAccount(admin:any,request:Request,accountId:string){
