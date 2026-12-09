@@ -7,7 +7,7 @@ import type { SenderDetails, SubmissionResult } from "@/types/submission";
 
 const initial:SenderDetails={firstName:"",lastName:"",company:"",email:"",phone:"",subject:"",message:""};
 
-export function SenderWorkspace(){
+export function SenderWorkspace({token}:{token:string}){
  const [urls,setUrls]=useState(""); const [details,setDetails]=useState(initial); const [results,setResults]=useState<SubmissionResult[]>([]);
  const [sending,setSending]=useState(false); const [dryRun,setDryRun]=useState(true); const [expandedEvidence,setExpandedEvidence]=useState<Record<string,boolean>>({}); const [requestId,setRequestId]=useState(""); const [filter,setFilter]=useState<"all"|"success"|"captcha_required"|"unsupported"|"failed"|"submitted_unverified">("all");
  useEffect(()=>{try{const saved=localStorage.getItem("baf-sender-details");if(saved)setDetails({...initial,...JSON.parse(saved)})}catch{}},[]);
@@ -15,7 +15,7 @@ export function SenderWorkspace(){
  const update=(key:keyof SenderDetails,value:string)=>setDetails(p=>({...p,[key]:value}));
  const targetUrls=useMemo(()=>urls.split(/\r?\n|,/).map(v=>v.trim()).filter(Boolean),[urls]);
  async function importFile(file:File){const text=await file.text();const found=(text.match(/https?:\/\/[^\s,;"]+/g)||[]);setUrls(p=>[...p.split(/\r?\n|,/).map(v=>v.trim()).filter(Boolean),...found].filter((v,i,a)=>a.indexOf(v)===i).join("\n"))}
- async function run(){setSending(true);setResults([]);setRequestId("");setFilter("all");try{const response=await fetch("/api/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:targetUrls,details,dryRun})});const data=await response.json();setRequestId(data.requestId??"");setResults(data.results??[{url:"",status:"failed",message:data.error??"Request failed."}]);}catch{setResults([{url:"",status:"failed",message:"Could not connect to the application."}]);}finally{setSending(false)}}
+ async function run(){setSending(true);setResults([]);setRequestId("");setFilter("all");try{const response=await fetch("/api/submit",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({urls:targetUrls,details,dryRun})});const data=await response.json();setRequestId(data.requestId??"");setResults(data.results??[{url:"",status:"failed",message:data.error??"Request failed."}]);}catch{setResults([{url:"",status:"failed",message:"Could not connect to the application."}]);}finally{setSending(false)}}
  const counts=useMemo(()=>({all:results.length,success:results.filter(r=>r.status==="success").length,captcha_required:results.filter(r=>r.status==="captcha_required").length,unsupported:results.filter(r=>r.status==="unsupported").length,failed:results.filter(r=>r.status==="failed").length,submitted_unverified:results.filter(r=>r.status==="submitted_unverified").length}),[results]);
  const summaryCards=[["success","Success","text-lime-300"],["submitted_unverified","Unverified","text-cyan-300"],["captcha_required","CAPTCHA","text-amber-300"],["unsupported","Unsupported","text-slate-400"],["failed","Failed","text-red-300"]] as const; const visibleResults=filter==="all"?results:results.filter(r=>r.status===filter);
  return <main className="min-h-screen bg-[#070b12]"><div className="pointer-events-none fixed inset-0 overflow-hidden"><div className="absolute -left-40 top-0 h-96 w-96 rounded-full bg-cyan-400/10 blur-[120px]"/><div className="absolute -right-40 top-80 h-96 w-96 rounded-full bg-lime-300/10 blur-[120px]"/></div>
