@@ -148,7 +148,13 @@ export async function POST(request:Request){
  const skipped=(rows||[]).length-queued;
  const remainingDispatchable=eligible.length-candidates.length;
  const finalStatus=queued?"Queued":remainingDispatchable>0?"Paused":"Completed";
- await admin.from("mail_merge_campaigns").update({status:finalStatus,updated_at:new Date().toISOString()}).eq("id",campaignId);
+ const campaignUpdatedAt=new Date().toISOString();
+ await admin.from("mail_merge_campaigns").update({
+  status:finalStatus,
+  started_at:campaign.started_at||campaignUpdatedAt,
+  completed_at:finalStatus==="Completed"?campaignUpdatedAt:null,
+  updated_at:campaignUpdatedAt
+ }).eq("id",campaignId);
  await admin.from("mail_merge_audit_log").insert({actor_id:profile.id,action:isRetry?"campaign_retry_queued":"campaign_queued",entity_type:"campaign",entity_id:campaignId,after_value:{queued,skipped,reasons,pacing:"account-level 1/2/3/4/5 minutes",member_order:"independent accounts",parallelism:"all eligible accounts concurrently"}});
 
  return NextResponse.json({
