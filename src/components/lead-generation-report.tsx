@@ -28,19 +28,24 @@ export function LeadGenerationReport() {
   const [scope,setScope] = useState<"all" | "unassigned">("all");
   const [busy,setBusy] = useState(true);
   const [error,setError] = useState("");
-  const load = useCallback(async (requestedScope: "all" | "unassigned") => {
+  const load = useCallback(async (requestedScope: "all" | "unassigned", signal?: AbortSignal) => {
     setBusy(true); setError("");
     try {
       const {data} = await supabase.auth.getSession();
       if (!data.session) throw new Error("Sign in through Outbound OS to view lead generation reporting.");
-      const res = await fetch("/api/lead-inventory/report?scope="+requestedScope, {headers:{Authorization:"Bearer "+data.session.access_token}});
+      const res = await fetch("/api/lead-inventory/report?scope="+requestedScope, {headers:{Authorization:"Bearer "+data.session.access_token},signal});
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not load lead-generation metrics");
+      if (signal?.aborted) return;
       setReport(body);
-    } catch(e) { setError(e instanceof Error ? e.message : "Could not load report"); }
-    finally { setBusy(false); }
+    } catch(e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : "Could not load report"); }
+    finally { if (!signal?.aborted) setBusy(false); }
   },[supabase]);
-  useEffect(()=>{void load(scope)},[load,scope]);
+  useEffect(()=>{
+    const controller = new AbortController();
+    void load(scope, controller.signal);
+    return ()=>controller.abort();
+  },[load,scope]);
   const total = report?.total ?? 0;
   const assigned = report?.assigned ?? 0;
   const business = report?.business ?? 0;
