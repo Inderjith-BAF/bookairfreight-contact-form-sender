@@ -31,8 +31,19 @@ async function microsoftAccess(account:Account,admin:any){
  return d.access_token;
 }
 export async function getProviderAccess(account:Account,admin:any){
- try{return account.provider==="google"?await googleAccess(account,admin):await microsoftAccess(account,admin);}
- catch(error){const message=error instanceof Error?error.message:"Mailbox authorization failed.";if(/authorization expired|invalid_grant|interaction_required|reconnect this account/i.test(message))await markConnectionFailure(account,admin,message);throw error;}
+ try{
+  const expiresAt=Date.parse(String(account.access_token_expires_at||""));
+  // Reuse a still-valid access token. Refreshing on every send needlessly rotates
+  // Microsoft refresh tokens and adds an OAuth round trip to every delivery.
+  if(account.access_token_encrypted&&Number.isFinite(expiresAt)&&expiresAt>Date.now()+120000){
+   return decryptSecret(account.access_token_encrypted);
+  }
+  return account.provider==="google"?await googleAccess(account,admin):await microsoftAccess(account,admin);
+ }catch(error){
+  const message=error instanceof Error?error.message:"Mailbox authorization failed.";
+  if(/authorization expired|invalid_grant|interaction_required|reconnect this account/i.test(message))await markConnectionFailure(account,admin,message);
+  throw error;
+ }
 }
 const esc=(s:string)=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const attr=(s:string)=>esc(s).replace(/'/g,"&#39;");
