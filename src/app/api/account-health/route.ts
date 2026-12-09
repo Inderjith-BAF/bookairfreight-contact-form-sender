@@ -24,7 +24,7 @@ try{
   }
   const recent=ev.filter((e:any)=>new Date(e.created_at).getTime()>=day);
   const count=(arr:any[],types:string[])=>arr.filter(e=>types.includes(e.event_type)).length;
-  const attempted=count(ev,["sent","send_attempt","provider_accepted"]),accepted=count(ev,["provider_accepted","sent"]),failures=count(ev,["failed","error"]),hard=count(ev,["bounce_hard"]),soft=count(ev,["bounce_soft"]),opens=count(ev,["open"]),replies=count(ev,["reply"]),unsub=count(ev,["unsubscribe"]);
+  const attempted=count(ev,["sent","send_attempt","provider_accepted","send_failed"]),accepted=count(ev,["provider_accepted","sent"]),failures=count(ev,["send_failed","failed","error"]),hard=count(ev,["bounce_hard","bounce"]),soft=count(ev,["bounce_soft"]),opens=count(ev,["open"]),replies=count(ev,["reply"]),unsub=count(ev,["unsubscribe"]);
   let health=a.health_status||"Healthy";if(a.health_status==="Paused")health="Paused";else if(failures>=5||hard>=3)health="Watch";
   const authOk=Boolean(a.provider_status??true);
   return {...a,metrics:{attempted,accepted,failures,hard_bounces:hard,soft_bounces:soft,opens,replies,unsubscribes:unsub,auth_ok:authOk,recent_events:recent.length,weekly_events:ev.length},health_status:health};
