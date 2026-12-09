@@ -99,7 +99,7 @@ async function dispatchAccount(admin:any,request:Request,accountId:string){
   return {sent:0,failed:0,disconnected:0,skipped:1};
  }
 
- if(!account||!account.active||account.health_status==="Paused"||account.connection_status!=="Connected"||!account.refresh_token_encrypted){
+ if(!account||!account.active||["Paused","Restricted"].includes(String(account.health_status||""))||account.connection_status!=="Connected"||!account.refresh_token_encrypted){
   await admin.from("mail_merge_campaign_recipients").update({
    status:"Ready",send_not_before:null,
    error_message:!account||!account.active
