@@ -50,7 +50,8 @@ export async function POST(request:Request){
  });
  if(trulyBlocked.length){
   reasons.eligible_blocked=trulyBlocked.length;
-  await admin.from("mail_merge_campaign_recipients").update({status:"Suppressed",error_message:"Lead has a suppression reason or a blocked response status.",updated_at:new Date().toISOString()}).in("id",trulyBlocked.map((r:any)=>r.id));
+  const {error:suppressionError}=await admin.from("mail_merge_campaign_recipients").update({status:"Suppressed",error_message:"Lead has a suppression reason or a blocked response status.",updated_at:new Date().toISOString()}).in("id",trulyBlocked.map((r:any)=>r.id));
+  if(suppressionError)return NextResponse.json({error:"Could not persist recipient suppression: "+suppressionError.message},{status:500});
  }
  const eligible=(rows||[]).filter((r:any)=>{
   const l=r.master_leads;
@@ -93,12 +94,13 @@ export async function POST(request:Request){
   return false;
  });
  if(campaignIneligibleRows.length){
-  await admin.from("mail_merge_campaign_recipients").update({
+  const {error:stageSkipError}=await admin.from("mail_merge_campaign_recipients").update({
    status:"Skipped",
    send_not_before:null,
    error_message:"Lead no longer matches the Master Lead Sheet campaign-stage eligibility.",
    updated_at:new Date().toISOString()
   }).in("id",campaignIneligibleRows.map((r:any)=>r.id)).in("status",["Ready","Queued"]);
+  if(stageSkipError)return NextResponse.json({error:"Could not persist campaign-stage exclusions: "+stageSkipError.message},{status:500});
  }
 
  const byBatch=new Map<string,any[]>();
