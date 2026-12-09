@@ -48,6 +48,7 @@ export default function CampaignIntelligence() {
     async (t = token, requestedPage = 1, signal?: AbortSignal) => {
       if (!t) return;
       setBusy(true);
+      setErr("");
       try {
         const params = new URLSearchParams({ country, group, page: String(requestedPage) });
         const response = await fetch("/api/campaign-intelligence?" + params, {
@@ -66,11 +67,14 @@ export default function CampaignIntelligence() {
         setCountries(data.filters?.countries || []);
         setGroups(data.filters?.groups || []);
       } catch (error) {
-        if (!signal?.aborted) setErr(
-          error instanceof Error
-            ? error.message
-            : "Unable to load intelligence",
-        );
+        if (!signal?.aborted) {
+          setRows([]);
+          setRecentReplies([]);
+          setTotals({});
+          setTotalCampaigns(0);
+          setPageCount(1);
+          setErr(error instanceof Error ? error.message : "Unable to load intelligence");
+        }
       } finally {
         if (!signal?.aborted) setBusy(false);
       }
