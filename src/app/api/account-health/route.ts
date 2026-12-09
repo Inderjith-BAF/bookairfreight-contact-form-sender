@@ -3,8 +3,8 @@ import { requireOutboundUser } from "@/lib/outbound-auth";
 export const runtime="nodejs"; export const dynamic="force-dynamic";
 export async function GET(request:Request){const auth=await requireOutboundUser(request);if("error" in auth)return auth.error;const {admin,profile}=auth;
 const {data:accounts,error:aErr}=await (profile.role==="member"
- ? admin.from("outbound_email_accounts").select("id,email,provider,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").eq("employee_id",profile.id).order("email")
- : admin.from("outbound_email_accounts").select("id,email,provider,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").order("email"));
+ ? admin.from("outbound_email_accounts").select("id,email,provider,active,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").eq("employee_id",profile.id).order("email")
+ : admin.from("outbound_email_accounts").select("id,email,provider,active,connection_status,connection_error,last_verified_at,health_status,daily_send_limit,hourly_send_limit,total_sent,refresh_token_encrypted").order("email"));
 if(aErr)return NextResponse.json({error:aErr.message},{status:500});
 const now=Date.now(),day=now-86400000,week=now-7*86400000,weekIso=new Date(week).toISOString();
 let rows:any[];
@@ -27,11 +27,11 @@ try{
   const attempted=count(ev,["sent","send_attempt","provider_accepted","send_failed"]),accepted=count(ev,["provider_accepted","sent"]),failures=count(ev,["send_failed","failed","error"]),hard=count(ev,["bounce_hard","bounce"]),soft=count(ev,["bounce_soft"]),opens=count(ev,["open"]),replies=count(ev,["reply"]),unsub=count(ev,["unsubscribe"]);
   const authOk = a.connection_status === "Connected" && Boolean(a.refresh_token_encrypted);
   let health = a.health_status || "Healthy";
-  if (a.health_status === "Paused" || !authOk) health = "Paused";
+  if (a.active === false || a.health_status === "Paused" || !authOk) health = "Paused";
   else if (failures >= 5 || hard >= 3) health = "Watch";
   // Never serialize OAuth credentials from the service-role query to the browser.
   return {
-   id:a.id,email:a.email,provider:a.provider,connection_status:a.connection_status,
+   id:a.id,email:a.email,provider:a.provider,active:a.active,connection_status:a.connection_status,
    connection_error:a.connection_error,last_verified_at:a.last_verified_at,
    daily_send_limit:a.daily_send_limit,hourly_send_limit:a.hourly_send_limit,total_sent:a.total_sent,
    metrics:{attempted,accepted,failures,hard_bounces:hard,soft_bounces:soft,opens,replies,unsubscribes:unsub,auth_ok:authOk,recent_events:recent.length,weekly_events:ev.length},
