@@ -91,7 +91,7 @@ export function OutboundOS(){
  },[]);
  const loadActivities=useCallback(async(token:string,signal?:AbortSignal)=>{
    const params=new URLSearchParams({from:dateFrom,to:dateTo,includeActivities:"true"});
-   const res=await fetch("/api/outbound/data?"+params.toString(),{headers:{Authorization:"Bearer "+token},signal});
+   const res=await fetch("/api/outbound/data?"+params.toString(),{headers:{Authorization:"Bearer "+token},signal,cache:"no-store"});
    const data=await res.json();if(!res.ok)throw new Error(data.error||"Unable to load activity records");
    if(signal?.aborted)return;
    setActivities(data.activities||[]);setActivitiesLoadedFor(`${dateFrom}:${dateTo}`);
