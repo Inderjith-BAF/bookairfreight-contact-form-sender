@@ -359,7 +359,13 @@ export async function PATCH(request: Request) {
   if (!allowed.includes(status)) return NextResponse.json({ error: "Unsupported lead status." }, { status: 400 });
   const { data: before, error: readError } = await admin.from("master_leads").select("*").eq("id", id).maybeSingle();
   if (readError || !before) return NextResponse.json({ error: readError?.message || "Lead not found." }, { status: 404 });
-  if (profile.role === "member" && before.lead_owner !== profile.id) return NextResponse.json({ error: "Members can update only leads they uploaded." }, { status: 403 });
+  // The uploader remains the authority for member edits even if an admin
+  // later reassigns the Fresh Outreach owner. Legacy rows without uploader
+  // history retain the previous owner-based permission.
+  const uploadedBy = before.uploaded_by || before.lead_owner;
+  if (profile.role === "member" && uploadedBy !== profile.id) {
+    return NextResponse.json({ error: "Members can update only leads they uploaded." }, { status: 403 });
+  }
   const isResponse = ["Positive","Neutral","Negative"].includes(status);
   const patch: Record<string, unknown> = {
     current_status: status,
