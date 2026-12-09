@@ -17,6 +17,8 @@ export async function GET(request:Request){
   token=await r.json();if(!r.ok||!token.access_token)return NextResponse.redirect(new URL("/mail-merge?connection=error&reason="+encodeURIComponent(token.error_description||"Microsoft token exchange failed."),request.url));
  }
  const admin=getSupabaseAdmin();if(!admin)return NextResponse.redirect(new URL("/mail-merge?connection=error&reason=Supabase%20is%20not%20configured",request.url));
+ const {data:profile}=await admin.from("outbound_profiles").select("id,active").eq("id",parsed.profileId).maybeSingle();
+ if(!profile?.active)return NextResponse.redirect(new URL("/mail-merge?connection=error&reason=Your%20team%20account%20is%20inactive",request.url));
  let email="",providerId="";
  if(provider==="google"){
   const r=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile",{headers:{Authorization:"Bearer "+token.access_token}});const d=await r.json();email=String(d.emailAddress||"").toLowerCase();providerId=String(d.emailAddress||"");
