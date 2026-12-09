@@ -330,7 +330,7 @@ export async function POST(request: Request) {
           if (knownLead?.current_status !== "Out of Office") {
             const { error: leadAutoError } = await admin.from("master_leads").update({ current_status: "Out of Office", last_replied_at: now, updated_at: now }).eq("id", leadId);
             if (leadAutoError) throw new Error("Could not update out-of-office lead: " + leadAutoError.message);
-            knownLead.current_status = "Out of Office";
+            if (knownLead) knownLead.current_status = "Out of Office";
           }
           autoResponses++;
           continue;
