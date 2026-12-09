@@ -33,7 +33,7 @@ export function LeadGenerationReport() {
     try {
       const {data} = await supabase.auth.getSession();
       if (!data.session) throw new Error("Sign in through Outbound OS to view lead generation reporting.");
-      const res = await fetch("/api/lead-inventory/report?scope="+requestedScope, {headers:{Authorization:"Bearer "+data.session.access_token},signal});
+      const res = await fetch("/api/lead-inventory/report?scope="+requestedScope, {headers:{Authorization:"Bearer "+data.session.access_token},signal,cache:"no-store"});
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not load lead-generation metrics");
       if (signal?.aborted) return;
