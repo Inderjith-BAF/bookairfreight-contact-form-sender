@@ -15,7 +15,7 @@ try{
   // 5,000-event cap silently omitted recent activity for busy multi-account teams.
   for(let offset=0;;offset+=pageSize){
    const {data:page,error}=await admin.from("mail_merge_events")
-    .select("sender_account_id,event_type,created_at,details")
+    .select("id,campaign_recipient_id,sender_account_id,event_type,created_at,details")
     .eq("sender_account_id",a.id).gte("created_at",weekIso)
     .order("created_at",{ascending:false}).range(offset,offset+pageSize-1);
    if(error)throw new Error(error.message);
@@ -23,8 +23,19 @@ try{
    if(!page||page.length<pageSize)break;
   }
   const recent=ev.filter((e:any)=>new Date(e.created_at).getTime()>=day);
+  // One recipient can produce several lifecycle events (attempt, provider
+  // acceptance, final sent). Count unique recipient IDs for delivery totals so
+  // the health report does not inflate volume by counting the same send twice.
+  const uniqueCount=(arr:any[],types:string[])=>new Set(
+   arr.filter(e=>types.includes(e.event_type))
+    .map(e=>String(e.campaign_recipient_id||e.id))
+  ).size;
   const count=(arr:any[],types:string[])=>arr.filter(e=>types.includes(e.event_type)).length;
-  const attempted=count(ev,["sent","send_attempt","provider_accepted","send_failed"]),accepted=count(ev,["provider_accepted","sent"]),failures=count(ev,["send_failed","failed","error"]),hard=count(ev,["bounce_hard","bounce"]),soft=count(ev,["bounce_soft"]),opens=count(ev,["open"]),replies=count(ev,["reply"]),unsub=count(ev,["unsubscribe"]);
+  const attempted=uniqueCount(ev,["sent","send_attempt","provider_accepted","send_failed","failed","error"]);
+  const accepted=uniqueCount(ev,["provider_accepted","sent"]);
+  const failures=uniqueCount(ev,["send_failed","failed","error"]);
+  const hard=uniqueCount(ev,["bounce_hard","bounce"]),soft=uniqueCount(ev,["bounce_soft"]);
+  const opens=count(ev,["open"]),replies=uniqueCount(ev,["reply"]),unsub=uniqueCount(ev,["unsubscribe"]);
   const authOk = a.connection_status === "Connected" && Boolean(a.refresh_token_encrypted);
   let health = a.health_status || "Healthy";
   if (a.active === false || a.health_status === "Paused" || !authOk) health = "Paused";
