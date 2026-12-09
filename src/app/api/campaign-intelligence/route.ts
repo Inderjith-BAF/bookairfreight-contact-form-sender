@@ -40,7 +40,7 @@ export async function GET(request:Request){
  };
  if(accountCampaignIds===null){
   for(let offset=0;;offset+=campaignQueryPageSize){
-   const query=applyCampaignFilters(admin.from("mail_merge_campaigns").select("*"))
+   const query=applyCampaignFilters(admin.from("mail_merge_campaigns").select("id,name,country,campaign_group,status,created_at,started_at,completed_at"))
     .order("created_at",{ascending:false}).order("id",{ascending:true})
     .range(offset,offset+campaignQueryPageSize-1);
    const {data:page,error}=await query;
@@ -52,7 +52,7 @@ export async function GET(request:Request){
   // Avoid a single enormous PostgREST IN clause when a mailbox has many campaigns.
   for(let offset=0;offset<accountCampaignIds.length;offset+=campaignIdBatchSize){
    const ids=accountCampaignIds.slice(offset,offset+campaignIdBatchSize);
-   const query=applyCampaignFilters(admin.from("mail_merge_campaigns").select("*"))
+   const query=applyCampaignFilters(admin.from("mail_merge_campaigns").select("id,name,country,campaign_group,status,created_at,started_at,completed_at"))
     .in("id",ids);
    const {data:page,error}=await query;
    if(error)return campaignQueryFailure("campaign_recipients",error);
