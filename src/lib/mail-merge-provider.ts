@@ -12,7 +12,10 @@ async function googleAccess(account:Account,admin:any){
  const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID||"",client_secret:process.env.GOOGLE_CLIENT_SECRET||"",refresh_token:refresh,grant_type:"refresh_token"})});
  const d=await r.json();
  if(!r.ok||!d.access_token){const message=d.error_description||"Google authorization expired. Reconnect this account.";if(["invalid_grant","unauthorized_client"].includes(String(d.error||"")))await markConnectionFailure(account,admin,message);throw new Error(message);}
- await admin.from("outbound_email_accounts").update({access_token_encrypted:encryptSecret(d.access_token),access_token_expires_at:new Date(Date.now()+Number(d.expires_in||3600)*1000).toISOString(),connection_status:"Connected",connection_error:null,last_verified_at:new Date().toISOString()}).eq("id",account.id);
+ const tokenPatch:any={access_token_encrypted:encryptSecret(d.access_token),access_token_expires_at:new Date(Date.now()+Number(d.expires_in||3600)*1000).toISOString(),connection_status:"Connected",connection_error:null,last_verified_at:new Date().toISOString()};
+ if(d.refresh_token)tokenPatch.refresh_token_encrypted=encryptSecret(d.refresh_token);
+ const {error:saveError}=await admin.from("outbound_email_accounts").update(tokenPatch).eq("id",account.id);
+ if(saveError)throw new Error("Could not persist refreshed Google credentials: "+saveError.message);
  return d.access_token;
 }
 async function microsoftAccess(account:Account,admin:any){
@@ -21,7 +24,10 @@ async function microsoftAccess(account:Account,admin:any){
  const r=await fetch("https://login.microsoftonline.com/"+encodeURIComponent(tenant)+"/oauth2/v2.0/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:process.env.MICROSOFT_CLIENT_ID||"",client_secret:process.env.MICROSOFT_CLIENT_SECRET||"",refresh_token:refresh,grant_type:"refresh_token",scope:"offline_access Mail.Send Mail.Read"})});
  const d=await r.json();
  if(!r.ok||!d.access_token){const message=d.error_description||"Microsoft authorization expired. Reconnect this account.";if(["invalid_grant","invalid_client","interaction_required"].includes(String(d.error||"")))await markConnectionFailure(account,admin,message);throw new Error(message);}
- await admin.from("outbound_email_accounts").update({access_token_encrypted:encryptSecret(d.access_token),access_token_expires_at:new Date(Date.now()+Number(d.expires_in||3600)*1000).toISOString(),connection_status:"Connected",connection_error:null,last_verified_at:new Date().toISOString()}).eq("id",account.id);
+ const tokenPatch:any={access_token_encrypted:encryptSecret(d.access_token),access_token_expires_at:new Date(Date.now()+Number(d.expires_in||3600)*1000).toISOString(),connection_status:"Connected",connection_error:null,last_verified_at:new Date().toISOString()};
+ if(d.refresh_token)tokenPatch.refresh_token_encrypted=encryptSecret(d.refresh_token);
+ const {error:saveError}=await admin.from("outbound_email_accounts").update(tokenPatch).eq("id",account.id);
+ if(saveError)throw new Error("Could not persist refreshed Microsoft credentials: "+saveError.message);
  return d.access_token;
 }
 export async function getProviderAccess(account:Account,admin:any){
