@@ -64,7 +64,7 @@ export async function GET(request: Request) {
     query = values.length === 1 ? query.ilike("country", values[0]) : query.or(values.map(v => "country.ilike."+v.replace(/[,()]/g, "")).join(","));
   }
   if (status) query = query.eq("current_status", status);
-  if (freshOnly) query = query.is("suppression_reason", null).not("current_status", "in", `(${["Bounced","Unsubscribed","Suppressed","Positive","Neutral","Negative","Needs Review"].join(",")})`);
+  if (freshOnly) query = query.or("suppression_reason.is.null,suppression_reason.eq.").not("current_status", "in", `(${["Bounced","Unsubscribed","Suppressed","Positive","Neutral","Negative","Needs Review"].join(",")})`);
   // Employees only see leads they own. Admin and Lead Generation Admin retain the complete registry.
   if (memberLeadOwner) query = query.eq("lead_owner", memberLeadOwner);
   if (dateFrom) query = query.gte("created_at", `${dateFrom}T00:00:00.000Z`);
