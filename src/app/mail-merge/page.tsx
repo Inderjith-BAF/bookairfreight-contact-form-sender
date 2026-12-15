@@ -353,8 +353,14 @@ export default function MailMergePage(){
    if(freshFilters.ecommerce.trim())params.set("ecommerce",freshFilters.ecommerce.trim());
    if(freshFilters.dateFrom)params.set("dateFrom",freshFilters.dateFrom);
    if(freshFilters.dateTo)params.set("dateTo",freshFilters.dateTo);
-   const data=await api("/api/leads?"+params.toString());
-   const matching=(data.leads||[]) as Lead[];
+   const matching:Lead[]=[];
+   for(let pageNumber=1;matching.length<quantity;pageNumber++){
+    params.set("page",String(pageNumber));
+    const data=await api("/api/leads?"+params.toString());
+    const batch=(data.leads||[]) as Lead[];
+    matching.push(...batch);
+    if(batch.length<1000||matching.length>=Number(data.total||0))break;
+   }
    const chosen=matching.slice(0,quantity);
    if(chosen.length<quantity)throw new Error("Only "+chosen.length+" eligible leads could be loaded for the current filters. Refresh the results and try again.");
    const nextSelected=chosen.map(lead=>lead.id);
