@@ -5,7 +5,6 @@ import { getSupabaseBrowser } from "@/lib/supabase-browser";
 import { BlueprintNav } from "@/components/blueprint-nav";
 import { AnimatedNumber } from "@/components/animated-number";
 import { Bold, CheckCircle2, ChevronLeft, ChevronRight, Italic, List, ListOrdered, Palette, Plus, RefreshCw, Send, ShieldCheck, Underline, Upload } from "lucide-react";
-import * as XLSX from "xlsx";
 
 type Account={id:string;email:string;health_status:string;daily_send_limit:number;hourly_send_limit:number;total_sent:number;employee_id?:string;provider?:string|null;connection_status?:string;connection_error?:string|null;last_verified_at?:string|null};
 type Lead={id:string;email:string;company_name:string;first_name:string;last_name:string;country:string;current_status:string;suppression_reason:string|null;senderAccountId?:string};
@@ -301,6 +300,7 @@ export default function MailMergePage(){
   }catch(e){setErr(e instanceof Error?e.message:"Lead import failed.")}finally{setUploading(false)}
  }
  async function uploadLeads(file:File){
+  const XLSX=await import("xlsx");
   const buffer=await file.arrayBuffer();
   const wb=XLSX.read(buffer,{type:"array"});
   const grid=XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]],{header:1,defval:""});
@@ -308,6 +308,7 @@ export default function MailMergePage(){
  }
  async function pasteLeads(){
   if(!paste.trim())return;
+  const XLSX=await import("xlsx");
   const wb=XLSX.read(paste,{type:"string"});
   const grid=XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]],{header:1,defval:""});
   await importLeadGrid(grid,"Clipboard paste");
