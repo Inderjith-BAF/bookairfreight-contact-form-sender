@@ -336,6 +336,40 @@ export default function MailMergePage(){
  }
  async function syncReplies(){setBusy(true);setErr("");try{const d=await api("/api/mail-merge/sync-replies",{method:"POST"});setMsg(d.message);await load()}catch(e){setErr(e instanceof Error?e.message:"Reply sync failed")}finally{setBusy(false)}}
  async function send(){await queue()}
+ async function addFilteredToCampaign(){
+  if(sourceMode!=="fresh"||!freshTotal||busy||freshLoading)return;
+  const quantity=Math.min(required,freshTotal);
+  if(quantity<1){setErr("No eligible filtered leads are available to add.");return;}
+  setBusy(true);setFreshLoading(true);setErr("");setMsg("Loading "+quantity.toLocaleString()+" filtered leads from the Master Lead Sheet…");
+  try{
+   const params=new URLSearchParams({freshOnly:"1",page:"1",pageSize:"1000"});
+   const effectiveCountry=freshFilters.country==="all"?"":(freshFilters.country||form.country);
+   if(effectiveCountry)params.set("country",effectiveCountry);
+   if(freshFilters.status)params.set("status",freshFilters.status);
+   if(q.trim())params.set("q",q.trim());
+   if(freshFilters.industry.trim())params.set("industry",freshFilters.industry.trim());
+   if(freshFilters.emailType)params.set("emailType",freshFilters.emailType);
+   if(freshFilters.leadSource.trim())params.set("leadSourceFilter",freshFilters.leadSource.trim());
+   if(freshFilters.ecommerce.trim())params.set("ecommerce",freshFilters.ecommerce.trim());
+   if(freshFilters.dateFrom)params.set("dateFrom",freshFilters.dateFrom);
+   if(freshFilters.dateTo)params.set("dateTo",freshFilters.dateTo);
+   const data=await api("/api/leads?"+params.toString());
+   const matching=(data.leads||[]) as Lead[];
+   const chosen=matching.slice(0,quantity);
+   if(chosen.length<quantity)throw new Error("Only "+chosen.length+" eligible leads could be loaded for the current filters. Refresh the results and try again.");
+   const nextSelected=chosen.map(lead=>lead.id);
+   const nextBlocks:Block[]=[];
+   let cursor=0;
+   for(const accountId of activeAccountIds){
+    const count=Math.min(100,Math.max(1,Number(volumes[accountId]||10)));
+    const ids=nextSelected.slice(cursor,cursor+count);cursor+=ids.length;
+    for(let i=0;i<ids.length;i+=10)nextBlocks.push({batchId:crypto.randomUUID(),accountId,leadIds:ids.slice(i,i+10),subject:"",body:""});
+   }
+   if(cursor<quantity)throw new Error("The selected mailbox allocations do not cover the requested campaign quantity. Adjust Step 1 allocations.");
+   setLeads(chosen);setSelected(nextSelected);setBlocks(nextBlocks);setErr("");setMsg("Added "+chosen.length.toLocaleString()+" filtered leads to the campaign. Review your message blocks next.");setStage(3);
+  }catch(error){setErr(error instanceof Error?error.message:"Could not add filtered leads to campaign.");setMsg("")}
+  finally{setBusy(false);setFreshLoading(false)}
+ }
  function nextFromStage2(){
   if(selected.length<required){setErr(`Select/upload at least ${required} eligible leads for the selected account volume. You currently have ${selected.length}.`);return}
   const alloc=selectedByAccount;
@@ -420,7 +454,7 @@ export default function MailMergePage(){
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3"><div><div className="text-sm font-bold text-indigo-900">Select leads</div><div className="text-xs text-slate-600">Select or clear all leads on this page. Selection is capped at your chosen campaign quantity ({required}).</div></div><button type="button" disabled={required<=0||freshLoading||!leads.length} onClick={()=>{const ids=displayedLeads.map(l=>l.id);const allSelected=ids.length>0&&ids.every(id=>selected.includes(id));if(allSelected){setSelected(s=>s.filter(id=>!ids.includes(id)))}else{const merged=[...selected,...ids.filter(id=>!selected.includes(id))];setSelected(merged.slice(0,required));if(merged.length>required)setMsg("Selected the first "+required+" matching leads to fit your chosen campaign quantity.")}}} className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">{displayedLeads.length>0&&displayedLeads.every(l=>selected.includes(l.id))?"Clear page selection":"Select all on this page"}</button></div>
       <div className="mt-4 max-h-[430px] overflow-auto rounded-2xl border border-blue-50"><div className="min-w-0 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="sticky top-0 bg-blue-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Select</th><th className="p-3">Recipient</th><th className="p-3">Company</th><th className="p-3">Country</th><th className="p-3">Status</th></tr></thead><tbody>{displayedLeads.map(l=><tr key={l.id} className="border-t border-blue-50 hover:bg-blue-50/50"><td className="p-3"><input type="checkbox" checked={selected.includes(l.id)} disabled={!selected.includes(l.id)&&selected.length>=required} onChange={e=>setSelected(s=>e.target.checked?[...s,l.id]:s.filter(x=>x!==l.id))}/></td><td className="p-3"><b>{l.first_name} {l.last_name}</b><div className="text-xs text-indigo-600">{l.email}</div></td><td className="p-3">{l.company_name||"—"}</td><td className="p-3">{l.country}</td><td className="p-3 text-xs">{l.current_status}</td></tr>)}</tbody></table>{!leads.length&&<div className="p-8 text-center text-sm text-slate-500">{freshLoading?"Loading eligible leads…":"No eligible leads match these filters."}</div>}</div></div>
       {sourceMode==="fresh"&&<div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-500"><span>Page {freshPage} · Showing {leads.length} of {freshTotal.toLocaleString()} matches · {selected.length} selected across pages</span><div className="flex gap-2"><button type="button" disabled={freshPage<=1||freshLoading} onClick={()=>loadFreshLeads(undefined,freshPage-1)} className="rounded-lg border border-blue-100 px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={freshPage*100>=freshTotal||freshLoading} onClick={()=>loadFreshLeads(undefined,freshPage+1)} className="rounded-lg border border-blue-100 px-3 py-2 disabled:opacity-40">Next</button></div></div>}
-      <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="text-sm font-black text-indigo-950">{selected.length} / {required} leads selected</div><p className="text-xs text-slate-600">{remaining>0?`Select ${remaining} more leads to add them to this campaign.`:"Your selected leads are ready to add to the campaign."}</p></div><button type="button" onClick={nextFromStage2} disabled={selected.length<required||busy||freshLoading} className="w-full rounded-xl bg-indigo-600 px-6 py-3 text-sm font-black text-white shadow-md transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto">Add {required} selected leads to campaign <ChevronRight size={16} className="ml-1 inline"/></button></div>
+      <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="text-sm font-black text-indigo-950">{sourceMode==="fresh"?Math.min(required,freshTotal).toLocaleString():selected.length.toLocaleString()} filtered leads available</div><p className="text-xs text-slate-600">{sourceMode==="fresh"?"This adds the requested number from the complete filtered result, across all pages.":"Choose the selected follow-up recipients to continue."}</p></div><button type="button" onClick={sourceMode==="fresh"?addFilteredToCampaign:nextFromStage2} disabled={busy||freshLoading||(sourceMode==="fresh"?freshTotal<1:selected.length<required)} className="w-full rounded-xl bg-indigo-600 px-6 py-3 text-sm font-black text-white shadow-md transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto">{sourceMode==="fresh"?"Add "+Math.min(required,freshTotal).toLocaleString()+" filtered to campaign":"Add "+required+" selected leads to campaign"} <ChevronRight size={16} className="ml-1 inline"/></button></div>
      </div>
      <aside className="space-y-5"><div className="os-card rounded-3xl border border-blue-100 bg-white p-6 shadow-sm"><h3 className="font-black">Lead requirement</h3><div className="mt-4 text-4xl font-black text-indigo-600 os-number"><AnimatedNumber value={selected.length}/><span className="text-lg text-slate-400"> / {required}</span></div><p className="mt-2 text-sm text-slate-500">{remaining>0?`${remaining} more eligible leads required.`:"Requirement met. Ready to add to campaign."}</p><div className="mt-4 space-y-2">{selectedAccounts.map(id=><div key={id} className="flex justify-between rounded-xl bg-slate-50 p-3 text-xs"><span>{accountName(id)}</span><b>{Math.min(100,Math.max(1,Number(volumes[id]||10)))} recipients</b></div>)}</div></div><button onClick={()=>{setStage(1);setErr("")}} className="w-full rounded-xl border border-blue-100 p-3 font-bold"><ChevronLeft size={16} className="mr-1 inline"/>Back</button></aside>
     </div>
