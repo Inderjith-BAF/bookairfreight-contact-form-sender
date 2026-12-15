@@ -37,6 +37,7 @@ export async function GET(request: Request) {
   const lastContactDate = searchParams.get("lastContactDate") || "";
   const lastReplyDate = searchParams.get("lastReplyDate") || "";
   const exportCsv = searchParams.get("export") === "csv";
+  const freshOnly = searchParams.get("freshOnly") === "1";
   if (exportCsv && !["admin","lead_generation_admin"].includes(profile.role)) {
     return NextResponse.json({ error: "Only Admin and Lead Generation Admin can export the Master Lead Sheet." }, { status: 403 });
   }
@@ -63,6 +64,7 @@ export async function GET(request: Request) {
     query = values.length === 1 ? query.ilike("country", values[0]) : query.or(values.map(v => "country.ilike."+v.replace(/[,()]/g, "")).join(","));
   }
   if (status) query = query.eq("current_status", status);
+  if (freshOnly) query = query.is("suppression_reason", null).not("current_status", "in", `(${["Bounced","Unsubscribed","Suppressed","Positive","Neutral","Negative","Needs Review"].join(",")})`);
   // Employees only see leads they own. Admin and Lead Generation Admin retain the complete registry.
   if (memberLeadOwner) query = query.eq("lead_owner", memberLeadOwner);
   if (dateFrom) query = query.gte("created_at", `${dateFrom}T00:00:00.000Z`);
