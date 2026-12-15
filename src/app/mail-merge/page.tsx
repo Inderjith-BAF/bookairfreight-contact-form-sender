@@ -73,6 +73,11 @@ export default function MailMergePage(){
  const [msg,setMsg]=useState("");
  const [err,setErr]=useState("");
  const [q,setQ]=useState("");
+ const [freshFilters,setFreshFilters]=useState({country:"",industry:"",emailType:"",leadSource:"",ecommerce:"",dateFrom:"",dateTo:""});
+ const [freshPage,setFreshPage]=useState(1);
+ const [freshTotal,setFreshTotal]=useState(0);
+ const [freshLoading,setFreshLoading]=useState(false);
+ const freshRequestId=useRef(0);
  const [uploading,setUploading]=useState(false);
  const [paste,setPaste]=useState("");
  const [leadSource,setLeadSource]=useState("");
@@ -107,48 +112,36 @@ export default function MailMergePage(){
   }
  },[api,token]);
 
- const statusRemovalSummary=(items:Lead[])=>{
-  const counts:Record<string,number>={};
-  for(const lead of items){
-   const status=String(lead.current_status||"Unknown");
-   if(lead.suppression_reason||blockedStatuses.includes(status))counts[status]=(counts[status]||0)+1;
+ const loadFreshLeads=useCallback(async(countryOverride?:string,pageOverride=1)=>{
+  const requestId=++freshRequestId.current;
+  setFreshLoading(true);
+  setErr("");
+  try{
+   const params=new URLSearchParams({freshOnly:"1",page:String(pageOverride),pageSize:"100"});
+   const effectiveCountry=freshFilters.country==="all"?"":(freshFilters.country||countryOverride||form.country);
+   if(effectiveCountry)params.set("country",effectiveCountry);
+   if(q.trim())params.set("q",q.trim());
+   if(freshFilters.industry.trim())params.set("industry",freshFilters.industry.trim());
+   if(freshFilters.emailType)params.set("emailType",freshFilters.emailType);
+   if(freshFilters.leadSource.trim())params.set("leadSourceFilter",freshFilters.leadSource.trim());
+   if(freshFilters.ecommerce.trim())params.set("ecommerce",freshFilters.ecommerce.trim());
+   if(freshFilters.dateFrom)params.set("dateFrom",freshFilters.dateFrom);
+   if(freshFilters.dateTo)params.set("dateTo",freshFilters.dateTo);
+   const d=await api("/api/leads?"+params.toString());
+   if(requestId!==freshRequestId.current)return [];
+   const eligible=(d.leads||[]) as Lead[];
+   setLeads(eligible);
+   setFreshPage(Number(d.page||pageOverride));
+   setFreshTotal(Number(d.total||0));
+   setMsg("Loaded "+eligible.length+" eligible leads on this page · "+Number(d.total||0).toLocaleString()+" match the current filters.");
+   return eligible;
+  }catch(error){
+   if(requestId===freshRequestId.current)setErr(error instanceof Error?error.message:"Could not load fresh leads.");
+   return [];
+  }finally{
+   if(requestId===freshRequestId.current)setFreshLoading(false);
   }
-  const parts=Object.entries(counts).map(([status,count])=>`${count} ${status}`);
-  return parts.length?parts.join(", "):"none";
- };
- const loadFreshLeads=useCallback(async(countryOverride?:string)=>{
-  // Load the full visible Master Lead Sheet in pages; the API still enforces member ownership.
-  // Normalize country aliases locally so US/USA/United States variants do not hide new leads.
-  const pageSize=1000;
-  const all:Lead[]=[];
-  for(let page=1;page<=100;page++){
-   const d=await api("/api/leads?page="+page+"&pageSize="+pageSize);
-   const batch=(d.leads||[]) as Lead[];
-   all.push(...batch);
-   if(batch.length<pageSize)break;
-  }
-  const countryKey=(v:string)=>String(v||"").trim().toLowerCase().replace(/[^a-z]/g,"");
-  const aliases:Record<string,string[]>={
-   us:["us","usa","unitedstates","unitedstatesofamerica"],
-   usa:["us","usa","unitedstates","unitedstatesofamerica"],
-   unitedstates:["us","usa","unitedstates","unitedstatesofamerica"],
-   unitedstatesofamerica:["us","usa","unitedstates","unitedstatesofamerica"],
-   uk:["uk","gb","unitedkingdom","greatbritain"],
-   unitedkingdom:["uk","gb","unitedkingdom","greatbritain"],
-   au:["au","australia"],australia:["au","australia"],
-   uae:["uae","unitedarabemirates"],unitedarabemirates:["uae","unitedarabemirates"],
-   canada:["canada","ca"]
-  };
-  const effectiveCountry=countryOverride??form.country;
-   const selectedCountry=countryKey(effectiveCountry);
-  const matchingCountry=selectedCountry?new Set(aliases[selectedCountry]||[selectedCountry]):null;
-  const countryLeads=matchingCountry?all.filter(lead=>matchingCountry.has(countryKey(lead.country))):all;
-  const eligible=countryLeads.filter((x:Lead)=>!x.suppression_reason&&!blockedStatuses.includes(x.current_status));
-  setLeads(eligible);
-  setSelected(current=>current.filter(id=>eligible.some(lead=>lead.id===id)));
-  setMsg(`Master Lead Sheet refresh: loaded ${all.length} visible leads; ${countryLeads.length} match ${effectiveCountry||"all countries"}; ${eligible.length} eligible. Removed ${countryLeads.length-eligible.length} blocked/suppressed leads (${statusRemovalSummary(countryLeads)}).`);
-  return eligible;
- },[api,form.country]);
+ },[api,form.country,freshFilters,q]);
 
  const loadFollowup=useCallback(async(id:string)=>{
   if(!id)return;
@@ -405,9 +398,22 @@ export default function MailMergePage(){
       <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4"><label className="mb-3 block text-xs font-bold text-slate-500">Internal sheet name / lead source<input value={leadSource} onChange={e=>setLeadSource(e.target.value)} placeholder="e.g. Fresh Leads - 2026" className="mt-1 w-full rounded-xl border border-blue-100 bg-white p-3 text-sm font-normal text-slate-800"/></label><div className="text-sm font-black text-slate-700">Paste from Excel / Google Sheets</div><p className="mt-1 text-xs text-slate-500">Copy the header row and lead rows from your spreadsheet, then paste them below. The same Master Lead Sheet validation, duplicate protection and reconciliation rules apply.</p><textarea value={paste} onChange={e=>setPaste(e.target.value)} placeholder="Paste your header row and lead rows here…" className="mt-3 min-h-32 w-full resize-y rounded-xl border border-blue-100 bg-white p-3 font-mono text-xs leading-6 outline-none focus:border-indigo-300 focus:ring-4 focus:ring-indigo-100"/><div className="mt-3 flex items-center justify-between gap-3"><span className="text-[11px] text-slate-400">{paste.trim()?paste.trim().split(/\r?\n/).length+" pasted lines":"Waiting for spreadsheet data"}</span><button onClick={pasteLeads} disabled={uploading||!paste.trim()} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">{uploading?"Importing…":"Validate & Add Leads"}</button></div></div>
       <div className="mt-5 flex flex-wrap gap-2 rounded-2xl bg-slate-50 p-2"><button onClick={()=>{setSourceMode("fresh");setFollowupSubjects({});setForm(f=>({...f,campaign_group:"Fresh Outreach"}));loadFreshLeads()}} className={`flex-1 rounded-xl p-3 text-sm font-bold ${sourceMode==="fresh"?"bg-white shadow text-indigo-700":"text-slate-500"}`}>Fresh eligible leads</button><button onClick={()=>{setSourceMode("followup");setForm(f=>({...f,campaign_group:"Follow-up 1"}));if(followupSource)loadFollowup(followupSource)}} className={`flex-1 rounded-xl p-3 text-sm font-bold ${sourceMode==="followup"?"bg-white shadow text-indigo-700":"text-slate-500"}`}>Follow-up from campaign</button></div>
       {sourceMode==="followup"&&<div className="mt-4"><select value={followupSource} onChange={e=>{setFollowupSource(e.target.value);setSelected([]);if(e.target.value)loadFollowup(e.target.value)}} className="min-w-0 w-full rounded-xl border border-blue-100 p-3"><option value="">Select previous campaign</option>{campaigns.filter(c=>c.id!==campaignId).map(c=><option key={c.id} value={c.id}>{c.name} · {c.country} · {c.campaign_group}</option>)}</select><p className="mt-2 text-xs text-slate-500">Only recipients previously assigned to the sending accounts selected in Step 1 are shown. Each follow-up batch stays assigned to its original account.</p></div>}
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search email, company or person" className="min-w-0 w-full flex-1 rounded-xl border border-blue-100 p-3"/><button onClick={()=>sourceMode==="fresh"?loadFreshLeads():loadFollowup(followupSource)} className="rounded-xl border border-blue-100 px-4 font-bold text-indigo-600">Refresh</button></div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3"><div><div className="text-sm font-bold text-indigo-900">Select leads</div><div className="text-xs text-slate-600">Select or clear all leads matching the current search. Selection is capped at your account allocation ({required}).</div></div><button type="button" disabled={required<=0} onClick={()=>{const visible=leads.filter(l=>!q||(l.email+" "+l.company_name+" "+l.first_name+" "+l.last_name).toLowerCase().includes(q.toLowerCase()));const ids=visible.map(l=>l.id);const allSelected=ids.length>0&&ids.every(id=>selected.includes(id));if(allSelected){setSelected(s=>s.filter(id=>!ids.includes(id)))}else{const merged=[...selected,...ids.filter(id=>!selected.includes(id))];setSelected(merged.slice(0,required));if(merged.length>required)setMsg("Selected the first "+required+" matching leads to fit the selected account allocation.")}}} className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">{leads.filter(l=>!q||(l.email+" "+l.company_name+" "+l.first_name+" "+l.last_name).toLowerCase().includes(q.toLowerCase())).length>0&&leads.filter(l=>!q||(l.email+" "+l.company_name+" "+l.first_name+" "+l.last_name).toLowerCase().includes(q.toLowerCase())).every(l=>selected.includes(l.id))?"Clear all visible":"Select all visible"}</button></div>
-      <div className="mt-4 max-h-[430px] overflow-auto rounded-2xl border border-blue-50"><div className="min-w-0 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="sticky top-0 bg-blue-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Select</th><th className="p-3">Recipient</th><th className="p-3">Company</th><th className="p-3">Country</th><th className="p-3">Status</th></tr></thead><tbody>{leads.filter(l=>!q||`${l.email} ${l.company_name} ${l.first_name} ${l.last_name}`.toLowerCase().includes(q.toLowerCase())).map(l=><tr key={l.id} className="border-t border-blue-50 hover:bg-blue-50/50"><td className="p-3"><input type="checkbox" checked={selected.includes(l.id)} disabled={!selected.includes(l.id)&&selected.length>=required} onChange={e=>setSelected(s=>e.target.checked?[...s,l.id]:s.filter(x=>x!==l.id))}/></td><td className="p-3"><b>{l.first_name} {l.last_name}</b><div className="text-xs text-indigo-600">{l.email}</div></td><td className="p-3">{l.company_name||"—"}</td><td className="p-3">{l.country}</td><td className="p-3 text-xs">{l.current_status}</td></tr>)}</tbody></table></div></div>
+      {sourceMode==="fresh"&&<div className="mt-4 rounded-2xl border border-blue-100 bg-slate-50 p-3">
+       <div className="mb-3 flex items-center justify-between gap-2"><div className="text-sm font-bold text-slate-800">Filter Master Lead Sheet</div><span className="text-xs text-slate-500">{freshTotal.toLocaleString()} eligible matches</span></div>
+       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <select aria-label="Filter country" value={freshFilters.country||form.country} onChange={e=>{setFreshFilters(f=>({...f,country:e.target.value}));setFreshPage(1)}} className="min-w-0 rounded-lg border border-blue-100 bg-white p-2 text-sm"><option value="all">All countries</option>{["USA","UK","UAE","Australia","Canada","India"].map(x=><option key={x} value={x}>{x}</option>)}</select>
+        <input aria-label="Filter industry" value={freshFilters.industry} onChange={e=>{setFreshFilters(f=>({...f,industry:e.target.value}));setFreshPage(1)}} placeholder="Industry" className="min-w-0 rounded-lg border border-blue-100 bg-white p-2 text-sm"/>
+        <input aria-label="Filter ecommerce platform" value={freshFilters.ecommerce} onChange={e=>{setFreshFilters(f=>({...f,ecommerce:e.target.value}));setFreshPage(1)}} placeholder="Ecommerce platform (Shopify, WooCommerce…)" className="min-w-0 rounded-lg border border-blue-100 bg-white p-2 text-sm"/>
+        <select aria-label="Filter email type" value={freshFilters.emailType} onChange={e=>{setFreshFilters(f=>({...f,emailType:e.target.value}));setFreshPage(1)}} className="min-w-0 rounded-lg border border-blue-100 bg-white p-2 text-sm"><option value="">All email types</option><option value="Business">Business email</option><option value="Personal">Personal email</option></select>
+        <input aria-label="Filter lead source" value={freshFilters.leadSource} onChange={e=>{setFreshFilters(f=>({...f,leadSource:e.target.value}));setFreshPage(1)}} placeholder="Lead source / sheet name" className="min-w-0 rounded-lg border border-blue-100 bg-white p-2 text-sm"/>
+        <div className="grid grid-cols-2 gap-2"><input aria-label="Added from" type="date" value={freshFilters.dateFrom} onChange={e=>{setFreshFilters(f=>({...f,dateFrom:e.target.value}));setFreshPage(1)}} className="min-w-0 w-full rounded-lg border border-blue-100 bg-white p-2 text-xs"/><input aria-label="Added to" type="date" value={freshFilters.dateTo} onChange={e=>{setFreshFilters(f=>({...f,dateTo:e.target.value}));setFreshPage(1)}} className="min-w-0 w-full rounded-lg border border-blue-100 bg-white p-2 text-xs"/></div>
+       </div>
+       <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] text-slate-500">Filters run against the Master Lead Sheet on the server. Only 100 rows are loaded into Chrome at a time.</span><button type="button" onClick={()=>{setQ("");setFreshFilters({country:"",industry:"",emailType:"",leadSource:"",ecommerce:"",dateFrom:"",dateTo:""});setFreshPage(1)}} className="rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Clear filters</button></div>
+      </div>}
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search email, company or person" className="min-w-0 w-full flex-1 rounded-xl border border-blue-100 p-3"/><button onClick={()=>sourceMode==="fresh"?loadFreshLeads(undefined,1):loadFollowup(followupSource)} disabled={freshLoading} className="rounded-xl border border-blue-100 px-4 font-bold text-indigo-600 disabled:opacity-50">{freshLoading?"Loading…":"Apply filters / Refresh"}</button></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3"><div><div className="text-sm font-bold text-indigo-900">Select leads</div><div className="text-xs text-slate-600">Select or clear all leads on this page. Selection is capped at your account allocation ({required}).</div></div><button type="button" disabled={required<=0||freshLoading||!leads.length} onClick={()=>{const ids=leads.map(l=>l.id);const allSelected=ids.length>0&&ids.every(id=>selected.includes(id));if(allSelected){setSelected(s=>s.filter(id=>!ids.includes(id)))}else{const merged=[...selected,...ids.filter(id=>!selected.includes(id))];setSelected(merged.slice(0,required));if(merged.length>required)setMsg("Selected the first "+required+" matching leads to fit the selected account allocation.")}}} className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">{leads.length>0&&leads.every(l=>selected.includes(l.id))?"Clear page selection":"Select all on this page"}</button></div>
+      <div className="mt-4 max-h-[430px] overflow-auto rounded-2xl border border-blue-50"><div className="min-w-0 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="sticky top-0 bg-blue-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Select</th><th className="p-3">Recipient</th><th className="p-3">Company</th><th className="p-3">Country</th><th className="p-3">Status</th></tr></thead><tbody>{leads.map(l=><tr key={l.id} className="border-t border-blue-50 hover:bg-blue-50/50"><td className="p-3"><input type="checkbox" checked={selected.includes(l.id)} disabled={!selected.includes(l.id)&&selected.length>=required} onChange={e=>setSelected(s=>e.target.checked?[...s,l.id]:s.filter(x=>x!==l.id))}/></td><td className="p-3"><b>{l.first_name} {l.last_name}</b><div className="text-xs text-indigo-600">{l.email}</div></td><td className="p-3">{l.company_name||"—"}</td><td className="p-3">{l.country}</td><td className="p-3 text-xs">{l.current_status}</td></tr>)}</tbody></table>{!leads.length&&<div className="p-8 text-center text-sm text-slate-500">{freshLoading?"Loading eligible leads…":"No eligible leads match these filters."}</div>}</div></div>
+      {sourceMode==="fresh"&&<div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-500"><span>Page {freshPage} · Showing {leads.length} of {freshTotal.toLocaleString()} matches · {selected.length} selected across pages</span><div className="flex gap-2"><button type="button" disabled={freshPage<=1||freshLoading} onClick={()=>loadFreshLeads(undefined,freshPage-1)} className="rounded-lg border border-blue-100 px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={freshPage*100>=freshTotal||freshLoading} onClick={()=>loadFreshLeads(undefined,freshPage+1)} className="rounded-lg border border-blue-100 px-3 py-2 disabled:opacity-40">Next</button></div></div>}
      </div>
      <aside className="space-y-5"><div className="os-card rounded-3xl border border-blue-100 bg-white p-6 shadow-sm"><h3 className="font-black">Lead requirement</h3><div className="mt-4 text-4xl font-black text-indigo-600 os-number"><AnimatedNumber value={selected.length}/><span className="text-lg text-slate-400"> / {required}</span></div><p className="mt-2 text-sm text-slate-500">{remaining>0?`${remaining} more eligible leads required.`:"Requirement met. Ready for campaign builder."}</p><div className="mt-4 space-y-2">{selectedAccounts.map(id=><div key={id} className="flex justify-between rounded-xl bg-slate-50 p-3 text-xs"><span>{accountName(id)}</span><b>{Math.min(100,Math.max(1,Number(volumes[id]||10)))} recipients</b></div>)}</div></div><button onClick={()=>{setStage(1);setErr("")}} className="w-full rounded-xl border border-blue-100 p-3 font-bold"><ChevronLeft size={16} className="mr-1 inline"/>Back</button><button onClick={nextFromStage2} disabled={selected.length<required} className="w-full rounded-xl bg-indigo-600 p-3 font-bold text-white disabled:opacity-40">Continue to Campaign Builder <ChevronRight size={16} className="ml-1 inline"/></button></aside>
     </div>
